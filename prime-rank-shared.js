@@ -124,10 +124,10 @@
 	function normalizeBrandText(value) {
 		return String(value ?? "")
 			.normalize("NFKD")
-			.replace(/[\u0300-\u036f]/g, "")
-			.replace(/&/g, " and ")
-			.replace(/['‘’ʼ]/g, "")
-			.replace(/[^\p{L}\p{N}]+/gu, " ")
+			.replaceAll(/[\u0300-\u036f]/g, "")
+			.replaceAll("&", " and ")
+			.replaceAll(/['‘’ʼ]/g, "")
+			.replaceAll(/[^\p{L}\p{N}]+/gu, " ")
 			.trim()
 			.toLowerCase();
 	}
@@ -248,7 +248,7 @@
 			return null;
 		}
 
-		const normalized = token.replace(/[\u202f\u00a0\s]/g, "");
+		const normalized = token.replaceAll(/[\u202f\u00a0\s]/g, "");
 
 		if (/^\d+[.,]\d{1,2}$/.test(normalized)) {
 			const decimalValue = Number(normalized.replace(",", "."));
@@ -261,7 +261,7 @@
 			}
 		}
 
-		const digitsOnly = normalized.replace(/[^\d]/g, "");
+		const digitsOnly = normalized.replaceAll(/[^\d]/g, "");
 
 		if (!digitsOnly) {
 			return null;
@@ -307,7 +307,7 @@
 
 		const abbreviatedCounts = [...rawText.matchAll(ABBREVIATED_COUNT_PATTERN)].map((match) => {
 			const suffix = match[2].toLowerCase();
-			const multiplier = suffix === "m" ? 1_000_000 : 1_000;
+			const multiplier = suffix === "m" ? 1_000_000 : 1000;
 			const numericValue = Number(match[1].replace(",", "."));
 			return Number.isFinite(numericValue) ? Math.round(numericValue * multiplier) : 0;
 		});
@@ -375,9 +375,9 @@
 	// extraction.
 	function decodeRefinementText(text) {
 		return String(text ?? "")
-			.replace(/%(?:25)?3A/gi, ":")
-			.replace(/%(?:25)?7C/gi, "|")
-			.replace(/%(?:25)?2C/gi, ",");
+			.replaceAll(/%(?:25)?3A/gi, ":")
+			.replaceAll(/%(?:25)?7C/gi, "|")
+			.replaceAll(/%(?:25)?2C/gi, ",");
 	}
 
 	function extractPrimeTokensFromText(text) {
@@ -437,6 +437,13 @@
 		return PRIME_TOKEN_FALLBACKS[host] || "";
 	}
 
+	function setRemainingRefinements(url, remainingTokens) {
+		if (remainingTokens.length > 0) {
+			url.searchParams.set("rh", remainingTokens.join(","));
+		} else {
+			url.searchParams.delete("rh");
+		}
+	}
 	function buildCanonicalSearchUrl(currentUrl, options = {}) {
 		const url = new URL(String(currentUrl));
 		const enforcePrime = options.enforcePrime !== false;
@@ -461,11 +468,7 @@
 			}
 		} else if (options.removePrime === true && existingPrimeToken) {
 			const remainingTokens = rhTokens.filter((token) => !isPrimeRefinementToken(token));
-			if (remainingTokens.length > 0) {
-				url.searchParams.set("rh", remainingTokens.join(","));
-			} else {
-				url.searchParams.delete("rh");
-			}
+			setRemainingRefinements(url, remainingTokens);
 			changed = true;
 		} else {
 			resolvedPrimeToken = existingPrimeToken;
@@ -488,7 +491,7 @@
 		}
 
 		// Remove zero-width spaces, soft hyphens, and other control/non-printing chars
-		rawText = rawText.replace(/[\u200b-\u200d\ufeff\u00ad]/g, "");
+		rawText = rawText.replaceAll(/[\u200b-\u200d\ufeff\u00ad]/g, "");
 
 		if (
 			SPONSORED_TEXT_PATTERN.test(rawText) ||
@@ -506,8 +509,8 @@
 		const cleaned = rawText
 			.toLowerCase()
 			.normalize("NFKD")
-			.replace(/[\u0300-\u036f]/g, "")
-			.replace(
+			.replaceAll(/[\u0300-\u036f]/g, "")
+			.replaceAll(
 				/[^a-z0-9\u00c0-\u00ff\u0100-\u017f\u0400-\u04ff\u0600-\u06ff\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/gu,
 				"",
 			);

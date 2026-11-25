@@ -31,12 +31,12 @@ test("locale rating fixtures parse review counts instead of star ratings", () =>
 
 test("abbreviated review counts handle decimal separators and locale suffixes", () => {
 	const cases = [
-		["1K", 1_000],
-		["1.2K ratings", 1_200],
+		["1K", 1000],
+		["1.2K ratings", 1200],
 		["12.3K reviews", 12_300],
-		["4.7 out of 5 stars · 1,2K ratings", 1_200],
-		["1,2 Tsd. Bewertungen", 1_200],
-		["1,2 mil opiniones", 1_200],
+		["4.7 out of 5 stars · 1,2K ratings", 1200],
+		["1,2 Tsd. Bewertungen", 1200],
+		["1,2 mil opiniones", 1200],
 		["1.2M reviews", 1_200_000],
 	];
 
@@ -94,7 +94,10 @@ test("buildCanonicalSearchUrl rewrites Amazon search urls deterministically", ()
 		assert.equal(result.missingPrimeToken, fixture.missingPrimeToken, fixture.name);
 
 		for (const snippet of fixture.includes) {
-			assert.match(result.url, new RegExp(snippet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+			assert.match(
+				result.url,
+				new RegExp(snippet.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)),
+			);
 		}
 	}
 });
@@ -289,24 +292,24 @@ test("shouldRefreshBrandWhitelist expires stale entries only", () => {
 	assert.equal(
 		shared.shouldRefreshBrandWhitelist({
 			brandWhitelist: ["Apple"],
-			brandWhitelistFetchedAt: 1_000,
-			now: 1_000 + shared.BRAND_WHITELIST_MAX_AGE_MS - 1,
+			brandWhitelistFetchedAt: 1000,
+			now: 1000 + shared.BRAND_WHITELIST_MAX_AGE_MS - 1,
 		}),
 		false,
 	);
 	assert.equal(
 		shared.shouldRefreshBrandWhitelist({
 			brandWhitelist: ["Apple"],
-			brandWhitelistFetchedAt: 1_000,
-			now: 1_000 + shared.BRAND_WHITELIST_MAX_AGE_MS,
+			brandWhitelistFetchedAt: 1000,
+			now: 1000 + shared.BRAND_WHITELIST_MAX_AGE_MS,
 		}),
 		true,
 	);
 	assert.equal(
 		shared.shouldRefreshBrandWhitelist({
 			brandWhitelist: [],
-			brandWhitelistFetchedAt: 1_000,
-			now: 2_000,
+			brandWhitelistFetchedAt: 1000,
+			now: 2000,
 		}),
 		true,
 	);
@@ -382,8 +385,8 @@ test("shouldRefreshBrandWhitelist returns true at exact boundary", () => {
 	assert.equal(
 		shared.shouldRefreshBrandWhitelist({
 			brandWhitelist: ["Apple"],
-			brandWhitelistFetchedAt: 5_000,
-			now: 5_000 + shared.BRAND_WHITELIST_MAX_AGE_MS,
+			brandWhitelistFetchedAt: 5000,
+			now: 5000 + shared.BRAND_WHITELIST_MAX_AGE_MS,
 		}),
 		true,
 	);

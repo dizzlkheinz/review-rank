@@ -25,11 +25,15 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 	};
 	const local = {
 		async get(keys) {
-			if (keys == null) return { ...storage };
+			if (keys === null || keys === undefined) {
+				return { ...storage };
+			}
 			if (Array.isArray(keys)) {
 				return Object.fromEntries(keys.map((key) => [key, storage[key]]));
 			}
-			if (typeof keys === "string") return { [keys]: storage[keys] };
+			if (typeof keys === "string") {
+				return { [keys]: storage[keys] };
+			}
 			return {
 				...keys,
 				...Object.fromEntries(
@@ -43,7 +47,7 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 			Object.assign(storage, values);
 		},
 	};
-	const browser = {
+	const mockBrowser = {
 		storage: {
 			local,
 			onChanged: {
@@ -95,7 +99,7 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 		},
 	};
 	const context = vm.createContext({
-		browser,
+		browser: mockBrowser,
 		console: { error() {}, warn() {}, log() {} },
 		AbortController,
 		URL,
@@ -104,7 +108,9 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 		clearTimeout,
 		fetch: async (...args) => {
 			calls.fetch += 1;
-			if (!fetchImpl) throw new Error("Unexpected fetch");
+			if (!fetchImpl) {
+				throw new Error("Unexpected fetch");
+			}
 			return fetchImpl(...args);
 		},
 	});
@@ -124,8 +130,12 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 		listeners,
 		async ready() {
 			// Let background.js's fire-and-forget startup initialization settle.
-			await new Promise((resolve) => setImmediate(resolve));
-			await new Promise((resolve) => setImmediate(resolve));
+			await new Promise((resolve) => {
+				setImmediate(resolve);
+			});
+			await new Promise((resolve) => {
+				setImmediate(resolve);
+			});
 		},
 		async sync(options = {}) {
 			return vm.runInContext(`syncBrandWhitelist(${JSON.stringify(options)})`, context);
@@ -135,7 +145,9 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 			assert.ok(listener, "background message listener registered");
 			return new Promise((resolve, reject) => {
 				const keepAlive = listener(message, {}, (response) => resolve(response));
-				if (keepAlive !== true) reject(new Error("Expected async message response"));
+				if (keepAlive !== true) {
+					reject(new Error("Expected async message response"));
+				}
 			});
 		},
 	};
@@ -181,7 +193,7 @@ test("enabling whitelist schedules a daily refresh and starts a sync; disabling 
 	changeListener({ useBrandWhitelist: { oldValue: false, newValue: true } }, "local");
 	await harness.ready();
 	assert.equal(harness.calls.alarmsCreated.length, 1);
-	assert.deepEqual(JSON.parse(JSON.stringify(harness.calls.alarmsCreated[0])), {
+	assert.deepEqual(structuredClone(harness.calls.alarmsCreated[0]), {
 		name: "prime-rank-filter-refresh-brand-whitelist",
 		options: { delayInMinutes: 1440, periodInMinutes: 1440 },
 	});
@@ -207,7 +219,9 @@ test("concurrent refresh requests share one remote request", async () => {
 	await harness.ready();
 	const first = harness.sync({ force: true });
 	const second = harness.sync({ force: true });
-	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(harness.calls.fetch, 1);
 	releaseFetch();
 	const [firstStatus, secondStatus] = await Promise.all([first, second]);
@@ -308,10 +322,14 @@ test("startup recovery leaves an in-process refresh marked as syncing", async ()
 			return successfulResponse();
 		},
 	});
-	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(harness.storage.brandWhitelistSyncStatus, "syncing");
 	harness.listeners.startup[0]();
-	await new Promise((resolve) => setImmediate(resolve));
+	await new Promise((resolve) => {
+		setImmediate(resolve);
+	});
 	assert.equal(harness.storage.brandWhitelistSyncStatus, "syncing");
 	releaseFetch();
 	await harness.ready();

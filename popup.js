@@ -315,13 +315,27 @@ async function init() {
 	renderSettings(currentSettings);
 	renderSettingsStatus(currentSettings, "Loaded");
 
-	elements.enabled.addEventListener("change", persistSettings);
-	elements.enforcePrime.addEventListener("change", persistSettings);
-	elements.minimumRatings.addEventListener("change", persistSettings);
-	elements.minimumRatings.addEventListener("blur", persistSettings);
-	elements.hideSponsoredResults.addEventListener("change", persistSettings);
-	elements.useBrandWhitelist.addEventListener("change", persistSettings);
-	elements.refreshWhitelist.addEventListener("click", refreshWhitelist);
+	elements.enabled.addEventListener("change", () => {
+		void persistSettings();
+	});
+	elements.enforcePrime.addEventListener("change", () => {
+		void persistSettings();
+	});
+	elements.minimumRatings.addEventListener("change", () => {
+		void persistSettings();
+	});
+	elements.minimumRatings.addEventListener("blur", () => {
+		void persistSettings();
+	});
+	elements.hideSponsoredResults.addEventListener("change", () => {
+		void persistSettings();
+	});
+	elements.useBrandWhitelist.addEventListener("change", () => {
+		void persistSettings();
+	});
+	elements.refreshWhitelist.addEventListener("click", () => {
+		void refreshWhitelist();
+	});
 
 	observeStorageChanges();
 

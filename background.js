@@ -221,7 +221,7 @@ async function runBrandWhitelistSync(options = {}) {
 	await markWhitelistSyncAttempt(attemptAt);
 
 	try {
-		return writeRemoteWhitelist(await fetchUsableRemoteWhitelist(), attemptAt);
+		return await writeRemoteWhitelist(await fetchUsableRemoteWhitelist(), attemptAt);
 	} catch (error) {
 		console.error("Review Rank whitelist sync failed.", error);
 		return recordWhitelistSyncFailure(error, currentWhitelist, attemptAt);

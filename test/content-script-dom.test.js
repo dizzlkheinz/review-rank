@@ -4,11 +4,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { parseHTML } = require("linkedom");
 
-const sharedSource = fs.readFileSync(path.join(__dirname, "..", "prime-rank-shared.js"), "utf-8");
-const contentSource = fs.readFileSync(path.join(__dirname, "..", "content-script.js"), "utf-8");
+const sharedSource = fs.readFileSync(path.join(__dirname, "..", "prime-rank-shared.js"), "utf8");
+const contentSource = fs.readFileSync(path.join(__dirname, "..", "content-script.js"), "utf8");
 const fixtureHtml = fs.readFileSync(
 	path.join(__dirname, "fixtures", "search-results.html"),
-	"utf-8",
+	"utf8",
 );
 const DEFAULT_TEST_URL = "https://www.amazon.com/s?k=headphones&s=review-rank&rh=p_85%3A2470955011";
 
@@ -353,7 +353,7 @@ test("parses high rating count from card 1 (Samsung)", () => {
 	const card = document.querySelector("[data-asin='B000TEST01']");
 	const texts = getTextCandidates(document, card, RATING_TEXT_SELECTORS);
 	const count = shared.parseRatingsCountFromTexts(texts);
-	assert.equal(count, 12345);
+	assert.equal(count, 12_345);
 });
 
 test("parses low rating count from card 2 (NoName)", () => {

@@ -206,7 +206,7 @@ function getTextCandidates(root, selectors) {
 }
 
 function matchesSelectorOrDescendant(root, selector) {
-	if (!(root instanceof Element)) {
+	if (!Object.prototype.isPrototypeOf.call(Element.prototype, root)) {
 		return false;
 	}
 
@@ -253,7 +253,7 @@ function getSearchResultCards(root) {
 }
 
 function resolveResultCardRoot(node) {
-	if (!(node instanceof Element)) {
+	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
 		return null;
 	}
 
@@ -677,7 +677,7 @@ function clearSponsoredModuleState() {
 }
 
 function resolveSponsoredHideTarget(signalNode) {
-	if (!(signalNode instanceof Element)) {
+	if (!Object.prototype.isPrototypeOf.call(Element.prototype, signalNode)) {
 		return null;
 	}
 
@@ -697,7 +697,10 @@ function resolveSponsoredHideTarget(signalNode) {
 }
 
 function getStandaloneSponsoredBlocks(root = document.body) {
-	if (!(root instanceof Element) || !STATE.settings.hideSponsoredResults) {
+	if (
+		!Object.prototype.isPrototypeOf.call(Element.prototype, root) ||
+		!STATE.settings.hideSponsoredResults
+	) {
 		return [];
 	}
 
@@ -791,7 +794,9 @@ function summarizeResults(container = findResultsContainer()) {
 
 function addCardToSummary(summary, card) {
 	const hiddenByModule = Boolean(card.closest("[data-prime-rank-sponsored-module='hidden']"));
-	const hiddenReasons = (card.dataset.primeRankHiddenReasons || "").split(",").filter(Boolean);
+	const hiddenReasons = new Set(
+		(card.dataset.primeRankHiddenReasons || "").split(",").filter(Boolean),
+	);
 	const isVisible = card.dataset.primeRankFilter !== "hidden" && hiddenByModule === false;
 
 	if (isVisible) {
@@ -801,15 +806,15 @@ function addCardToSummary(summary, card) {
 
 	summary.hiddenCount += 1;
 
-	if (hiddenReasons.includes("low-reviews")) {
+	if (hiddenReasons.has("low-reviews")) {
 		summary.hiddenByRatings += 1;
 	}
 
-	if (hiddenReasons.includes("brand")) {
+	if (hiddenReasons.has("brand")) {
 		summary.hiddenByBrand += 1;
 	}
 
-	if (hiddenByModule || hiddenReasons.includes("sponsored")) {
+	if (hiddenByModule || hiddenReasons.has("sponsored")) {
 		summary.hiddenBySponsored += 1;
 	}
 }
@@ -878,7 +883,7 @@ function handleObservedCardChanges(cards, container) {
 
 function mutationAddsStandaloneSponsoredModule(mutation) {
 	for (const node of mutation.addedNodes) {
-		if (!(node instanceof Element)) {
+		if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
 			continue;
 		}
 
@@ -892,7 +897,10 @@ function mutationAddsStandaloneSponsoredModule(mutation) {
 
 function mutationAddsResultsContainer(mutation) {
 	for (const node of mutation.addedNodes) {
-		if (node instanceof Element && matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)) {
+		if (
+			Object.prototype.isPrototypeOf.call(Element.prototype, node) &&
+			matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)
+		) {
 			return true;
 		}
 	}
@@ -901,7 +909,7 @@ function mutationAddsResultsContainer(mutation) {
 }
 
 function rememberChangedCard(node, changedCards) {
-	if (!(node instanceof Element)) {
+	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
 		return;
 	}
 
@@ -916,7 +924,7 @@ function rememberChangedCard(node, changedCards) {
 }
 
 function rememberCardsInNode(node, changedCards) {
-	if (!(node instanceof Element)) {
+	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
 		return;
 	}
 
@@ -930,7 +938,7 @@ function getMutationElementTarget(mutation) {
 	const target =
 		mutation.type === "characterData" ? mutation.target.parentElement : mutation.target;
 
-	return target instanceof Element ? target : null;
+	return Object.prototype.isPrototypeOf.call(Element.prototype, target) ? target : null;
 }
 
 function collectChildListMutation(mutation, changedCards) {
@@ -1051,7 +1059,11 @@ function ensureResultsObserver(container) {
 function ensureBootstrapObserver() {
 	const root = document.body || document.documentElement;
 
-	if (STATE.bootstrapObserver || !(root instanceof Element) || !isSearchPageUrl()) {
+	if (
+		STATE.bootstrapObserver ||
+		!Object.prototype.isPrototypeOf.call(Element.prototype, root) ||
+		!isSearchPageUrl()
+	) {
 		return;
 	}
 
