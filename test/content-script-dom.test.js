@@ -4,20 +4,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { parseHTML } = require("linkedom");
 
-const sharedSource = fs.readFileSync(
-	path.join(__dirname, "..", "prime-rank-shared.js"),
-	"utf-8",
-);
-const contentSource = fs.readFileSync(
-	path.join(__dirname, "..", "content-script.js"),
-	"utf-8",
-);
+const sharedSource = fs.readFileSync(path.join(__dirname, "..", "prime-rank-shared.js"), "utf-8");
+const contentSource = fs.readFileSync(path.join(__dirname, "..", "content-script.js"), "utf-8");
 const fixtureHtml = fs.readFileSync(
 	path.join(__dirname, "fixtures", "search-results.html"),
 	"utf-8",
 );
-const DEFAULT_TEST_URL =
-	"https://www.amazon.com/s?k=headphones&s=review-rank&rh=p_85%3A2470955011";
+const DEFAULT_TEST_URL = "https://www.amazon.com/s?k=headphones&s=review-rank&rh=p_85%3A2470955011";
 
 function createControlledMutationObserverSet() {
 	const observers = [];
@@ -158,12 +151,7 @@ function loadSharedApi() {
 }
 
 function createTestEnv(options = {}) {
-	const {
-		html = fixtureHtml,
-		storage = {},
-		url = DEFAULT_TEST_URL,
-		mutationObserverSet,
-	} = options;
+	const { html = fixtureHtml, storage = {}, url = DEFAULT_TEST_URL, mutationObserverSet } = options;
 	const storageData = { ...storage };
 	const sentMessages = [];
 	const runtimeMessageListeners = [];
@@ -338,8 +326,7 @@ const SPONSORED_STRUCTURAL_SELECTOR = [
 	".s-label-popover-hover",
 ].join(", ");
 
-const RESULT_CARD_SELECTOR =
-	"div[data-component-type='s-search-result'][data-asin]";
+const RESULT_CARD_SELECTOR = "div[data-component-type='s-search-result'][data-asin]";
 
 // ---------------------------------------------------------------------------
 // Tests: DOM-based card detection
@@ -399,10 +386,7 @@ test("detects card 3 as sponsored via structural selector (sp-sponsored-result p
 test("detects card 4 as sponsored via data-ad-feedback attribute", () => {
 	const { document } = createTestEnv();
 	const card = document.querySelector("[data-asin='B000TEST04']");
-	assert.ok(
-		card.matches("[data-ad-feedback]"),
-		"card 4 should have data-ad-feedback",
-	);
+	assert.ok(card.matches("[data-ad-feedback]"), "card 4 should have data-ad-feedback");
 });
 
 test("card 1 (Samsung) is not sponsored", () => {
@@ -450,28 +434,19 @@ test("brand whitelist returns empty for non-whitelisted brand", () => {
 test("normalizeBrandText preserves CJK characters", () => {
 	const { shared } = createTestEnv();
 	const result = shared.normalizeBrandText("Sony ソニー");
-	assert.ok(
-		result.includes("ソニー"),
-		`expected CJK chars preserved, got: ${result}`,
-	);
+	assert.ok(result.includes("ソニー"), `expected CJK chars preserved, got: ${result}`);
 });
 
 test("normalizeBrandText preserves Arabic characters", () => {
 	const { shared } = createTestEnv();
 	const result = shared.normalizeBrandText("Samsung سامسونج");
-	assert.ok(
-		result.includes("سامسونج"),
-		`expected Arabic chars preserved, got: ${result}`,
-	);
+	assert.ok(result.includes("سامسونج"), `expected Arabic chars preserved, got: ${result}`);
 });
 
 test("normalizeBrandText preserves Cyrillic characters", () => {
 	const { shared } = createTestEnv();
 	const result = shared.normalizeBrandText("Яндекс");
-	assert.ok(
-		result.includes("яндекс"),
-		`expected Cyrillic chars preserved, got: ${result}`,
-	);
+	assert.ok(result.includes("яндекс"), `expected Cyrillic chars preserved, got: ${result}`);
 });
 
 // ---------------------------------------------------------------------------
@@ -587,11 +562,7 @@ test("content script canonicalizes after cards enter an initially empty results 
 		'<div data-component-type="s-search-result" data-asin="LATE01"><h2>Goartea</h2></div>';
 	await waitFor(250);
 
-	assert.equal(
-		env.replacedUrls.length,
-		1,
-		"late results trigger canonicalization",
-	);
+	assert.equal(env.replacedUrls.length, 1, "late results trigger canonicalization");
 	assert.match(env.replacedUrls[0], /p_85%3A5690392011/);
 	assert.match(env.replacedUrls[0], /s=review-rank/);
 	const status = await getPageStatus(env);
@@ -641,9 +612,7 @@ test("standalone sponsored modules outside results are observed and restored whe
 	await waitFor(40);
 	assert.equal(module.dataset.primeRankSponsoredModule, undefined);
 
-	module
-		.querySelector(".ad-signal")
-		.setAttribute("data-ad-feedback-label-id", "sponsored-label");
+	module.querySelector(".ad-signal").setAttribute("data-ad-feedback-label-id", "sponsored-label");
 	await waitFor(250);
 
 	assert.equal(module.dataset.primeRankSponsoredModule, "hidden");
@@ -788,9 +757,7 @@ test("nested Amazon item wrappers follow their inner result rating mutations", a
 		mutationObserverSet,
 		storage: { minimumRatings: 500 },
 	});
-	const outer = env.document.querySelector(
-		".s-widget-container[data-csa-c-item-id*='.asin']",
-	);
+	const outer = env.document.querySelector(".s-widget-container[data-csa-c-item-id*='.asin']");
 	const count = outer.querySelector(".s-underline-text").firstChild;
 
 	assert.equal(outer.dataset.primeRankFilter, "hidden");
@@ -840,8 +807,7 @@ test("sponsored detection never hides a wrapper containing the results list", as
 	assert.equal(layout.dataset.primeRankSponsoredModule, undefined);
 	assert.ok(!layout.style.getPropertyValue("display"));
 	assert.equal(
-		env.document.querySelector("[data-asin='B000TEST01']").dataset
-			.primeRankFilter,
+		env.document.querySelector("[data-asin='B000TEST01']").dataset.primeRankFilter,
 		"visible",
 	);
 });
@@ -880,10 +846,7 @@ test("content script re-evaluates a card when a sponsored href is added", async 
 
 	assert.equal(card.dataset.primeRankFilter, "visible");
 
-	productLink.setAttribute(
-		"href",
-		"https://aax-us-east.amazon.com/x/c/some-tracking-id",
-	);
+	productLink.setAttribute("href", "https://aax-us-east.amazon.com/x/c/some-tracking-id");
 	await waitFor(250);
 
 	assert.equal(
@@ -932,11 +895,7 @@ test("content script leaves urls alone when prime enforcement is off", async () 
 		storage: { enforcePrime: false },
 	});
 
-	assert.deepEqual(
-		env.replacedUrls,
-		[],
-		"no redirect when the page has no Prime facet",
-	);
+	assert.deepEqual(env.replacedUrls, [], "no redirect when the page has no Prime facet");
 
 	const status = await getPageStatus(env);
 	assert.equal(status.primeStatus, "disabled");
@@ -965,10 +924,7 @@ test("content script reuses a learned token where Amazon hides the prime facet",
 	});
 
 	assert.equal(env.replacedUrls.length, 1);
-	assert.match(
-		env.replacedUrls[0],
-		/rh=p_6%3AA2HMM5KJS65BH3%2Cp_85%3A20943776031/,
-	);
+	assert.match(env.replacedUrls[0], /rh=p_6%3AA2HMM5KJS65BH3%2Cp_85%3A20943776031/);
 });
 
 test("content script keeps a Prime facet already present when enforcement starts off", async () => {
@@ -1030,11 +986,7 @@ test("one-time transition cleanup does not remove a later manual Prime selection
 
 	await env.extensionApi.storage.local.set({ enforcePrime: false });
 	await waitFor(200);
-	assert.equal(
-		env.replacedUrls.length,
-		1,
-		"the transition removes the existing facet once",
-	);
+	assert.equal(env.replacedUrls.length, 1, "the transition removes the existing facet once");
 
 	env.window.location.href =
 		"https://www.amazon.ca/s?k=goartea&s=review-rank&rh=n%3A6967215011%2Cp_85%3A5690392011";

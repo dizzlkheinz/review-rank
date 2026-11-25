@@ -11,13 +11,13 @@ npm run format   # Biome format --write
 
 ## Architecture
 
-| File | Runs in | Role |
-|------|---------|------|
-| `background.js` | Service worker | Brand whitelist sync, alarm scheduling |
-| `content-script.js` | Page context | DOM filtering: Prime enforcement, sponsored hiding, review threshold |
-| `popup.js` / `popup.html` | Extension popup | Settings UI, live tab status |
-| `prime-rank-shared.js` | All contexts | Shared UMD module (settings defaults, parsing helpers, storage keys) |
-| `amazon-brand-whitelist.js` | All contexts | Bundled whitelist snapshot (auto-excluded from Biome formatting) |
+| File                        | Runs in         | Role                                                                 |
+| --------------------------- | --------------- | -------------------------------------------------------------------- |
+| `background.js`             | Service worker  | Brand whitelist sync, alarm scheduling                               |
+| `content-script.js`         | Page context    | DOM filtering: Prime enforcement, sponsored hiding, review threshold |
+| `popup.js` / `popup.html`   | Extension popup | Settings UI, live tab status                                         |
+| `prime-rank-shared.js`      | All contexts    | Shared UMD module (settings defaults, parsing helpers, storage keys) |
+| `amazon-brand-whitelist.js` | All contexts    | Bundled whitelist snapshot (auto-excluded from Biome formatting)     |
 
 ## Claude Code automations (`.claude/`)
 
@@ -60,8 +60,7 @@ Test files: `test/prime-rank-shared.test.js`, `test/content-script-dom.test.js`,
      # Load keys from .env (PowerShell)
      $env:AMO_JWT_ISSUER = (Select-String -Path .env -Pattern "^AMO_JWT_ISSUER=\`"(.*)\`"").Matches.Groups[1].Value
      $env:AMO_JWT_SECRET = (Select-String -Path .env -Pattern "^AMO_JWT_SECRET=\`"(.*)\`"").Matches.Groups[1].Value
-     
+
      # Submit
      npx web-ext submit --api-key=$env:AMO_JWT_ISSUER --api-secret=$env:AMO_JWT_SECRET
      ```
-

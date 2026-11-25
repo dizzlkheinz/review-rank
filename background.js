@@ -37,9 +37,7 @@ function buildWhitelistStatus(rawState) {
 	return {
 		count: whitelist.length,
 		fetchedAt: Number(rawState.brandWhitelistFetchedAt || 0),
-		source:
-			rawState.brandWhitelistSource ||
-			(whitelist.length ? "bundled" : "unavailable"),
+		source: rawState.brandWhitelistSource || (whitelist.length ? "bundled" : "unavailable"),
 		lastAttemptAt: Number(rawState.brandWhitelistLastAttemptAt || 0),
 		lastError: String(rawState.brandWhitelistLastError || ""),
 		syncStatus: String(rawState.brandWhitelistSyncStatus || "idle"),
@@ -108,18 +106,13 @@ function assertWhitelistBodySize(text) {
 
 function warnOnSuspiciousWhitelist(brands) {
 	if (brands.length > 0 && brands.length < 5) {
-		console.warn(
-			`Review Rank: whitelist suspiciously small (${brands.length} entries).`,
-		);
+		console.warn(`Review Rank: whitelist suspiciously small (${brands.length} entries).`);
 	}
 }
 
 async function fetchRemoteBrandWhitelist() {
 	const controller = new AbortController();
-	const timeoutId = setTimeout(
-		() => controller.abort(),
-		WHITELIST_FETCH_TIMEOUT_MS,
-	);
+	const timeoutId = setTimeout(() => controller.abort(), WHITELIST_FETCH_TIMEOUT_MS);
 
 	try {
 		const response = await fetch(BRAND_WHITELIST_URL, {
@@ -341,33 +334,31 @@ function updateBadge(message, sender) {
 }
 
 function registerRuntimeHandlers() {
-	extensionApi.runtime.onMessage.addListener(
-		(message, _sender, sendResponse) => {
-			if (message?.type === "prime-rank-filter:update-badge") {
-				updateBadge(message, _sender);
-				return undefined;
-			}
+	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+		if (message?.type === "prime-rank-filter:update-badge") {
+			updateBadge(message, _sender);
+			return undefined;
+		}
 
-			if (
-				message?.type !== "prime-rank-filter:get-whitelist-status" &&
-				message?.type !== "prime-rank-filter:refresh-brand-whitelist"
-			) {
-				return undefined;
-			}
+		if (
+			message?.type !== "prime-rank-filter:get-whitelist-status" &&
+			message?.type !== "prime-rank-filter:refresh-brand-whitelist"
+		) {
+			return undefined;
+		}
 
-			handleWhitelistStatusMessage(message)
-				.then((response) => {
-					sendResponse(response);
-				})
-				.catch((error) => {
-					sendResponse({
-						error: error?.message || String(error),
-					});
+		handleWhitelistStatusMessage(message)
+			.then((response) => {
+				sendResponse(response);
+			})
+			.catch((error) => {
+				sendResponse({
+					error: error?.message || String(error),
 				});
+			});
 
-			return true;
-		},
-	);
+		return true;
+	});
 }
 
 async function handleWhitelistStatusMessage(message) {

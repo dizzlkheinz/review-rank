@@ -21,10 +21,12 @@ test("extracts every path from a Codex apply_patch payload", () => {
 *** Delete File: old.json
 *** End Patch`;
 
-	assert.deepEqual(
-		affectedPaths({ tool_name: "apply_patch", tool_input: { command } }),
-		["popup.js", "styles/new.css", "old.json", "src/popup.js"],
-	);
+	assert.deepEqual(affectedPaths({ tool_name: "apply_patch", tool_input: { command } }), [
+		"popup.js",
+		"styles/new.css",
+		"old.json",
+		"src/popup.js",
+	]);
 });
 
 test("extracts snake_case paths from nested MCP arguments", () => {

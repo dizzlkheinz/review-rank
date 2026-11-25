@@ -17,13 +17,13 @@ Open the listing in Firefox and click **Add to Firefox**.
 
 ## Popup Controls
 
-| Setting | Description |
-|---|---|
-| Extension enabled | Master on/off switch |
-| Prime results only | Append Amazon's Prime facet to search URLs |
-| Minimum review count | Hide products below this threshold |
-| Hide sponsored results | Block sponsored listings |
-| Use brand whitelist | Hide products not matching the allowlist |
+| Setting                | Description                                |
+| ---------------------- | ------------------------------------------ |
+| Extension enabled      | Master on/off switch                       |
+| Prime results only     | Append Amazon's Prime facet to search URLs |
+| Minimum review count   | Hide products below this threshold         |
+| Hide sponsored results | Block sponsored listings                   |
+| Use brand whitelist    | Hide products not matching the allowlist   |
 
 The popup also shows a live summary of the active Amazon tab: visible/hidden counts by reason, Prime enforcement status, and whitelist health.
 

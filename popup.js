@@ -59,15 +59,11 @@ function renderSettingsStatus(settings, prefix = "Saved") {
 		return;
 	}
 
-	const primeStatus = settings.enforcePrime
-		? "Prime-only on"
-		: "Prime-only off";
+	const primeStatus = settings.enforcePrime ? "Prime-only on" : "Prime-only off";
 	const sponsoredStatus = settings.hideSponsoredResults
 		? "sponsored blocking on"
 		: "sponsored blocking off";
-	const whitelistStatus = settings.useBrandWhitelist
-		? "brand whitelist on"
-		: "brand whitelist off";
+	const whitelistStatus = settings.useBrandWhitelist ? "brand whitelist on" : "brand whitelist off";
 	elements.status.textContent =
 		`${prefix}: hide products under ${settings.minimumRatings} reviews · ` +
 		`${primeStatus} · ${sponsoredStatus} · ${whitelistStatus}.`;
@@ -105,9 +101,7 @@ function renderWhitelistStatus(status) {
 		return;
 	}
 
-	elements.whitelistCount.textContent = Number(
-		status?.count || 0,
-	).toLocaleString();
+	elements.whitelistCount.textContent = Number(status?.count || 0).toLocaleString();
 	elements.whitelistSource.textContent = status?.source || "Unavailable";
 	elements.whitelistFetchedAt.textContent = formatTimestamp(status?.fetchedAt);
 	elements.whitelistSyncStatus.textContent = status?.syncStatus || "idle";
@@ -122,10 +116,7 @@ function setPageStatus(text, status) {
 }
 
 function renderNoPageStatus(status) {
-	setPageStatus(
-		"Open an Amazon search results page to inspect filtering status.",
-		status,
-	);
+	setPageStatus("Open an Amazon search results page to inspect filtering status.", status);
 }
 
 function renderDisabledPageStatus(pageStatus) {
@@ -136,10 +127,7 @@ function renderDisabledPageStatus(pageStatus) {
 }
 
 function getPageStatusDetails(pageStatus) {
-	const details = [
-		`${pageStatus.visibleCount} shown`,
-		`${pageStatus.hiddenCount} hidden`,
-	];
+	const details = [`${pageStatus.visibleCount} shown`, `${pageStatus.hiddenCount} hidden`];
 
 	if (pageStatus.hiddenBySponsored > 0) {
 		details.push(`${pageStatus.hiddenBySponsored} sponsored`);
@@ -177,12 +165,10 @@ function getPrimeStatusText(pageStatus) {
 function renderActivePageStatus(pageStatus) {
 	const details = getPageStatusDetails(pageStatus);
 	const primeText = getPrimeStatusText(pageStatus);
-	const status =
-		pageStatus.primeStatus === "missing-token" ? "warning" : "active";
+	const status = pageStatus.primeStatus === "missing-token" ? "warning" : "active";
 
 	setPageStatus(
-		`${details.join(" · ")}. ${primeText} ` +
-			`Threshold ${pageStatus.minimumRatings}.`,
+		`${details.join(" · ")}. ${primeText} ` + `Threshold ${pageStatus.minimumRatings}.`,
 		status,
 	);
 }

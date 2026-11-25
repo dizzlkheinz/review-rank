@@ -1,0 +1,10 @@
+{
+	"useTabs": true,
+	"ignorePatterns": [
+		"amazon-brand-whitelist.js",
+		"web-ext-artifacts/**",
+		"icons/**",
+		"node_modules/**",
+		"package-lock.json"
+	]
+}

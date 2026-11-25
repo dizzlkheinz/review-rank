@@ -25,8 +25,6 @@ process.stdin.on("end", () => {
 	if (result.status === 0) process.exit(0);
 
 	const out = `${result.stdout ?? ""}${result.stderr ?? ""}`;
-	process.stderr.write(
-		`npm test failed — fix before finishing:\n${out.slice(-4000)}\n`,
-	);
+	process.stderr.write(`npm test failed — fix before finishing:\n${out.slice(-4000)}\n`);
 	process.exit(2);
 });

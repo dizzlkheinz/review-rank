@@ -12,12 +12,12 @@ process.stdin.on("end", () => {
 	for (const filePath of affectedPaths(parseHookPayload(raw))) {
 		const normalized = filePath.replace(/\\/g, "/");
 		if (!/\.(js|mjs|json|jsonc|css|html)$/.test(normalized)) continue;
-		// Generated snapshot — excluded from Biome formatting in biome.json.
+		// Generated snapshot — excluded from formatting.
 		if (normalized.endsWith("amazon-brand-whitelist.js")) continue;
 		// Deleted and moved-from files no longer exist after apply_patch.
 		if (!existsSync(filePath)) continue;
 
-		spawnSync("npx", ["biome", "format", "--write", filePath], {
+		spawnSync("npx", ["oxfmt", "--write", filePath], {
 			stdio: "inherit",
 			shell: true,
 		});

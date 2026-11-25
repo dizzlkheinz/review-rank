@@ -15,14 +15,8 @@ test("sanitizeSettings preserves new sponsored toggle defaults", () => {
 });
 
 test("sanitizeSettings keeps an explicit enforcePrime opt-out", () => {
-	assert.equal(
-		shared.sanitizeSettings({ enforcePrime: false }).enforcePrime,
-		false,
-	);
-	assert.equal(
-		shared.sanitizeSettings({ enforcePrime: "no" }).enforcePrime,
-		true,
-	);
+	assert.equal(shared.sanitizeSettings({ enforcePrime: false }).enforcePrime, false);
+	assert.equal(shared.sanitizeSettings({ enforcePrime: "no" }).enforcePrime, true);
 });
 
 test("locale rating fixtures parse review counts instead of star ratings", () => {
@@ -65,11 +59,7 @@ test("locale brand fixtures match allowlisted brands", () => {
 
 test("sponsored label matcher covers major locale variants", () => {
 	for (const fixture of localeFixtures.sponsored) {
-		assert.equal(
-			shared.matchesSponsoredLabelText(fixture.text),
-			fixture.expected,
-			fixture.market,
-		);
+		assert.equal(shared.matchesSponsoredLabelText(fixture.text), fixture.expected, fixture.market);
 	}
 });
 
@@ -86,19 +76,11 @@ test("sponsored label matcher handles fuzzy obfuscated cases", () => {
 	const negativeCases = ["Sponsor shirt", "Top Brand", "Normal brand"];
 
 	for (const text of positiveCases) {
-		assert.equal(
-			shared.matchesSponsoredLabelText(text),
-			true,
-			`Failed positive: ${text}`,
-		);
+		assert.equal(shared.matchesSponsoredLabelText(text), true, `Failed positive: ${text}`);
 	}
 
 	for (const text of negativeCases) {
-		assert.equal(
-			shared.matchesSponsoredLabelText(text),
-			false,
-			`Failed negative: ${text}`,
-		);
+		assert.equal(shared.matchesSponsoredLabelText(text), false, `Failed negative: ${text}`);
 	}
 });
 
@@ -109,26 +91,17 @@ test("buildCanonicalSearchUrl rewrites Amazon search urls deterministically", ()
 		});
 
 		assert.equal(result.changed, fixture.changed, fixture.name);
-		assert.equal(
-			result.missingPrimeToken,
-			fixture.missingPrimeToken,
-			fixture.name,
-		);
+		assert.equal(result.missingPrimeToken, fixture.missingPrimeToken, fixture.name);
 
 		for (const snippet of fixture.includes) {
-			assert.match(
-				result.url,
-				new RegExp(snippet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-			);
+			assert.match(result.url, new RegExp(snippet.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
 		}
 	}
 });
 
 test("extractPrimeTokensFromText deduplicates tokens", () => {
 	assert.deepEqual(
-		shared.extractPrimeTokensFromText(
-			"rh=p_85:2470955011,p_85:2470955011&other=p_85:123",
-		),
+		shared.extractPrimeTokensFromText("rh=p_85:2470955011,p_85:2470955011&other=p_85:123"),
 		["p_85:2470955011", "p_85:123"],
 	);
 });
@@ -153,17 +126,13 @@ test("extractPrimeTokensFromText reads percent-encoded refinement hrefs", () => 
 		["p_n_prime_domestic:217698801011|217698802011"],
 		"amazon.com.mx re-encodes its own refinement separator",
 	);
-	assert.deepEqual(
-		shared.extractPrimeTokensFromText("rh=p_72%3A1234%2Cp_6%3AA2HMM5KJS65BH3"),
-		[],
-	);
+	assert.deepEqual(shared.extractPrimeTokensFromText("rh=p_72%3A1234%2Cp_6%3AA2HMM5KJS65BH3"), []);
 });
 
 test("extractPrimeTokensFromText decodes encoded refinement delimiters", () => {
-	assert.deepEqual(
-		shared.extractPrimeTokensFromText("/s?rh=p_85%3A123%2Cn%3A456&p=2"),
-		["p_85:123"],
-	);
+	assert.deepEqual(shared.extractPrimeTokensFromText("/s?rh=p_85%3A123%2Cn%3A456&p=2"), [
+		"p_85:123",
+	]);
 	assert.deepEqual(
 		shared.extractPrimeTokensFromText("/s?rh=p_85%253A123%252Cn%253A456"),
 		["p_85:123"],
@@ -182,11 +151,7 @@ test("buildCanonicalSearchUrl adds no prime token when enforcement is off", () =
 	assert.doesNotMatch(result.url, /p_85/);
 	assert.equal(result.primeToken, "");
 	assert.equal(result.primeEnforced, false);
-	assert.equal(
-		result.missingPrimeToken,
-		false,
-		"a disabled filter is not a missing token",
-	);
+	assert.equal(result.missingPrimeToken, false, "a disabled filter is not a missing token");
 });
 
 test("buildCanonicalSearchUrl preserves a manual prime facet when enforcement is off", () => {
@@ -256,10 +221,7 @@ test("buildCanonicalSearchUrl appends the prime facet to a seller-filtered page"
 
 	assert.equal(result.changed, true);
 	assert.equal(result.primeEnforced, true);
-	assert.match(
-		result.url,
-		/rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/,
-	);
+	assert.match(result.url, /rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/);
 });
 
 test("buildCanonicalSearchUrl recognizes the amazon.com.mx prime key", () => {
@@ -268,22 +230,14 @@ test("buildCanonicalSearchUrl recognizes the amazon.com.mx prime key", () => {
 		{ primeToken: "p_n_prime_domestic:217698801011|217698802011" },
 	);
 
-	assert.equal(
-		alreadyFiltered.changed,
-		false,
-		"Amazon's own prime choice is never widened",
-	);
+	assert.equal(alreadyFiltered.changed, false, "Amazon's own prime choice is never widened");
 	assert.equal(alreadyFiltered.primeToken, "p_n_prime_domestic:217698801011");
 
-	const enforced = shared.buildCanonicalSearchUrl(
-		"https://www.amazon.com.mx/s?k=ink",
-		{ primeToken: "p_n_prime_domestic:217698801011|217698802011" },
-	);
+	const enforced = shared.buildCanonicalSearchUrl("https://www.amazon.com.mx/s?k=ink", {
+		primeToken: "p_n_prime_domestic:217698801011|217698802011",
+	});
 
-	assert.match(
-		enforced.url,
-		/rh=p_n_prime_domestic%3A217698801011%7C217698802011/,
-	);
+	assert.match(enforced.url, /rh=p_n_prime_domestic%3A217698801011%7C217698802011/);
 });
 
 test("normalizePrimeTokenMap drops hosts and tokens it cannot trust", () => {
@@ -304,14 +258,8 @@ test("normalizePrimeTokenMap drops hosts and tokens it cannot trust", () => {
 });
 
 test("resolvePrimeTokenForHost prefers learned tokens over measured fallbacks", () => {
-	assert.equal(
-		shared.resolvePrimeTokenForHost("www.amazon.ca", {}),
-		"p_85:5690392011",
-	);
-	assert.equal(
-		shared.resolvePrimeTokenForHost("www.amazon.com", {}),
-		"p_85:2470955011",
-	);
+	assert.equal(shared.resolvePrimeTokenForHost("www.amazon.ca", {}), "p_85:5690392011");
+	assert.equal(shared.resolvePrimeTokenForHost("www.amazon.com", {}), "p_85:2470955011");
 	assert.equal(
 		shared.resolvePrimeTokenForHost("www.amazon.com.mx", {}),
 		"p_n_prime_domestic:217698801011|217698802011",
@@ -334,10 +282,7 @@ test("resolvePrimeTokenForHost prefers learned tokens over measured fallbacks", 
 });
 
 test("parseBrandWhitelist removes blanks and duplicates", () => {
-	assert.deepEqual(shared.parseBrandWhitelist("Apple\n\nSamsung\nApple\n"), [
-		"Apple",
-		"Samsung",
-	]);
+	assert.deepEqual(shared.parseBrandWhitelist("Apple\n\nSamsung\nApple\n"), ["Apple", "Samsung"]);
 });
 
 test("shouldRefreshBrandWhitelist expires stale entries only", () => {
@@ -376,24 +321,18 @@ test("normalizeBrandWhitelist returns empty array for empty input", () => {
 });
 
 test("normalizeBrandWhitelist strips nulls, undefined, and empty strings", () => {
-	assert.deepEqual(
-		shared.normalizeBrandWhitelist([null, undefined, "", "Apple"]),
-		["Apple"],
-	);
+	assert.deepEqual(shared.normalizeBrandWhitelist([null, undefined, "", "Apple"]), ["Apple"]);
 });
 
 test("normalizeBrandWhitelist deduplicates brands", () => {
-	assert.deepEqual(
-		shared.normalizeBrandWhitelist(["Apple", "Samsung", "Apple"]),
-		["Apple", "Samsung"],
-	);
+	assert.deepEqual(shared.normalizeBrandWhitelist(["Apple", "Samsung", "Apple"]), [
+		"Apple",
+		"Samsung",
+	]);
 });
 
 test("normalizeBrandWhitelist removes whitespace-only brands", () => {
-	assert.deepEqual(
-		shared.normalizeBrandWhitelist(["  ", "\t", " \n ", "Sony"]),
-		["Sony"],
-	);
+	assert.deepEqual(shared.normalizeBrandWhitelist(["  ", "\t", " \n ", "Sony"]), ["Sony"]);
 });
 
 test("normalizeBrandWhitelist returns empty array for non-array input", () => {
@@ -471,10 +410,11 @@ test("parseBrandWhitelist handles Windows line endings", () => {
 });
 
 test("parseBrandWhitelist trims leading and trailing whitespace from brands", () => {
-	assert.deepEqual(
-		shared.parseBrandWhitelist("  Apple  \n  Samsung  \n  Sony  "),
-		["Apple", "Samsung", "Sony"],
-	);
+	assert.deepEqual(shared.parseBrandWhitelist("  Apple  \n  Samsung  \n  Sony  "), [
+		"Apple",
+		"Samsung",
+		"Sony",
+	]);
 });
 
 // ---------------------------------------------------------------------------
@@ -558,10 +498,7 @@ test("brand matching treats straight and curly apostrophes as equivalent", () =>
 test("brand with accented characters matches via normalization", () => {
 	const brandIndex = shared.buildBrandIndex(["Nestlé"]);
 
-	assert.equal(
-		shared.matchWhitelistedBrand(["Nestle Coffee"], brandIndex),
-		"Nestlé",
-	);
+	assert.equal(shared.matchWhitelistedBrand(["Nestle Coffee"], brandIndex), "Nestlé");
 });
 
 test("empty candidates array returns empty string", () => {
@@ -588,10 +525,7 @@ test("candidate that is a prefix of a brand but not a full match returns empty",
 // ---------------------------------------------------------------------------
 
 test("parses combined star rating and count text", () => {
-	assert.equal(
-		shared.parseRatingsCountFromTexts(["4.5 out of 5 stars, 1,234 ratings"]),
-		1234,
-	);
+	assert.equal(shared.parseRatingsCountFromTexts(["4.5 out of 5 stars, 1,234 ratings"]), 1234);
 });
 
 test("parses German-locale thousands separator (dot as separator)", () => {

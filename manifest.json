@@ -4,9 +4,7 @@
 	"version": "0.2.0",
 	"description": "Force Prime-only Amazon search results, sort by review rank, block sponsored posts, hide low-review products, and optionally apply a brand allowlist.",
 	"permissions": ["storage", "alarms", "webNavigation"],
-	"host_permissions": [
-		"https://raw.githubusercontent.com/chris-mosley/AmazonBrandFilterList/*"
-	],
+	"host_permissions": ["https://raw.githubusercontent.com/chris-mosley/AmazonBrandFilterList/*"],
 	"browser_specific_settings": {
 		"gecko": {
 			"id": "prime-rank-filter@primerank.dev",
@@ -22,11 +20,7 @@
 	},
 	"background": {
 		"service_worker": "background.js",
-		"scripts": [
-			"prime-rank-shared.js",
-			"amazon-brand-whitelist.js",
-			"background.js"
-		]
+		"scripts": ["prime-rank-shared.js", "amazon-brand-whitelist.js", "background.js"]
 	},
 	"action": {
 		"default_title": "Review Rank",

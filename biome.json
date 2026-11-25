@@ -1,21 +1,18 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.4.8/schema.json",
+	"$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
+	"extends": ["../githooks/biome.jsonc"],
+	"vcs": {
+		"clientKind": "git",
+		"enabled": true,
+		"useIgnoreFile": true
+	},
 	"files": {
 		"includes": [
 			"**",
 			"!amazon-brand-whitelist.js",
 			"!web-ext-artifacts",
-			"!!icons"
+			"!icons",
+			"!package-lock.json"
 		]
-	},
-	"formatter": {
-		"enabled": true,
-		"indentStyle": "tab"
-	},
-	"linter": {
-		"enabled": true
-	},
-	"javascript": {
-		"globals": ["browser", "chrome"]
 	}
 }

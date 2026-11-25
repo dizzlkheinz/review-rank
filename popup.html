@@ -1,112 +1,158 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Review Rank</title>
-    <link rel="stylesheet" href="popup.css">
-  </head>
-  <body>
-    <main class="panel">
-      <header class="hero">
-        <p class="eyebrow">Amazon Search Controls</p>
-        <h1>Review Rank</h1>
-        <p class="summary">
-          Review-rank sorting is enforced automatically; Prime-only filtering is a toggle below.
-        </p>
-      </header>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Review Rank</title>
+		<link rel="stylesheet" href="popup.css" />
+	</head>
+	<body>
+		<main class="panel">
+			<header class="hero">
+				<p class="eyebrow">Amazon Search Controls</p>
+				<h1>Review Rank</h1>
+				<p class="summary">
+					Review-rank sorting is enforced automatically; Prime-only filtering is a toggle below.
+				</p>
+			</header>
 
-      <form class="controls">
-        <label class="toggle" for="enabled">
-          <span class="toggle-copy">
-            <span class="label">Extension enabled</span>
-            <span class="hint" id="enabledHint">Changes apply immediately. Turning this on may redirect the current Amazon search page once.</span>
-          </span>
-          <input id="enabled" name="enabled" type="checkbox" aria-describedby="enabledHint">
-        </label>
+			<form class="controls">
+				<label class="toggle" for="enabled">
+					<span class="toggle-copy">
+						<span class="label">Extension enabled</span>
+						<span class="hint" id="enabledHint"
+							>Changes apply immediately. Turning this on may redirect the current Amazon search
+							page once.</span
+						>
+					</span>
+					<input id="enabled" name="enabled" type="checkbox" aria-describedby="enabledHint" />
+				</label>
 
-        <label class="toggle" for="enforcePrime">
-          <span class="toggle-copy">
-            <span class="label">Prime results only</span>
-            <span class="hint" id="enforcePrimeHint">Adds Amazon's Prime filter, even where Amazon hides it. Turning this off removes the filter from open searches while the extension is enabled. You can still select Prime on Amazon afterward.</span>
-          </span>
-          <input id="enforcePrime" name="enforcePrime" type="checkbox" aria-describedby="enforcePrimeHint">
-        </label>
+				<label class="toggle" for="enforcePrime">
+					<span class="toggle-copy">
+						<span class="label">Prime results only</span>
+						<span class="hint" id="enforcePrimeHint"
+							>Adds Amazon's Prime filter, even where Amazon hides it. Turning this off removes the
+							filter from open searches while the extension is enabled. You can still select Prime
+							on Amazon afterward.</span
+						>
+					</span>
+					<input
+						id="enforcePrime"
+						name="enforcePrime"
+						type="checkbox"
+						aria-describedby="enforcePrimeHint"
+					/>
+				</label>
 
-        <label class="field" for="minimumRatings">
-          <span class="label">Minimum review count</span>
-          <input id="minimumRatings" name="minimumRatings" type="number" min="0" max="1000000" step="1" inputmode="numeric" aria-describedby="minimumRatingsHint">
-          <span class="hint" id="minimumRatingsHint">Products below this threshold are hidden after Amazon loads Prime results sorted by review rank.</span>
-        </label>
+				<label class="field" for="minimumRatings">
+					<span class="label">Minimum review count</span>
+					<input
+						id="minimumRatings"
+						name="minimumRatings"
+						type="number"
+						min="0"
+						max="1000000"
+						step="1"
+						inputmode="numeric"
+						aria-describedby="minimumRatingsHint"
+					/>
+					<span class="hint" id="minimumRatingsHint"
+						>Products below this threshold are hidden after Amazon loads Prime results sorted by
+						review rank.</span
+					>
+				</label>
 
-        <label class="toggle" for="hideSponsoredResults">
-          <span class="toggle-copy">
-            <span class="label">Hide sponsored results</span>
-            <span class="hint" id="hideSponsoredHint">Block sponsored posts in Amazon search results without relying on any GPL implementation.</span>
-          </span>
-          <input id="hideSponsoredResults" name="hideSponsoredResults" type="checkbox" aria-describedby="hideSponsoredHint">
-        </label>
+				<label class="toggle" for="hideSponsoredResults">
+					<span class="toggle-copy">
+						<span class="label">Hide sponsored results</span>
+						<span class="hint" id="hideSponsoredHint"
+							>Block sponsored posts in Amazon search results without relying on any GPL
+							implementation.</span
+						>
+					</span>
+					<input
+						id="hideSponsoredResults"
+						name="hideSponsoredResults"
+						type="checkbox"
+						aria-describedby="hideSponsoredHint"
+					/>
+				</label>
 
-        <label class="toggle" for="useBrandWhitelist">
-          <span class="toggle-copy">
-            <span class="label">Use brand whitelist</span>
-            <span class="hint" id="brandWhitelistHint">Hide products whose visible title does not match the locally cached AmazonBrandFilterList allowlist.</span>
-          </span>
-          <input id="useBrandWhitelist" name="useBrandWhitelist" type="checkbox" aria-describedby="brandWhitelistHint">
-        </label>
-      </form>
+				<label class="toggle" for="useBrandWhitelist">
+					<span class="toggle-copy">
+						<span class="label">Use brand whitelist</span>
+						<span class="hint" id="brandWhitelistHint"
+							>Hide products whose visible title does not match the locally cached
+							AmazonBrandFilterList allowlist.</span
+						>
+					</span>
+					<input
+						id="useBrandWhitelist"
+						name="useBrandWhitelist"
+						type="checkbox"
+						aria-describedby="brandWhitelistHint"
+					/>
+				</label>
+			</form>
 
-      <section class="card" aria-labelledby="pageStatusHeading">
-        <div class="card-header">
-          <h2 id="pageStatusHeading">Current Page</h2>
-          <p class="caption">Live status from the active Amazon tab.</p>
-        </div>
-        <p class="status-copy" id="pageStatus" aria-live="polite">Open an Amazon search results page to inspect filtering status.</p>
-      </section>
+			<section class="card" aria-labelledby="pageStatusHeading">
+				<div class="card-header">
+					<h2 id="pageStatusHeading">Current Page</h2>
+					<p class="caption">Live status from the active Amazon tab.</p>
+				</div>
+				<p class="status-copy" id="pageStatus" aria-live="polite">
+					Open an Amazon search results page to inspect filtering status.
+				</p>
+			</section>
 
-      <section class="card" aria-labelledby="whitelistHeading">
-        <div class="card-header">
-          <div class="card-header-row">
-            <div>
-              <h2 id="whitelistHeading">Brand Whitelist</h2>
-              <p class="caption">Bundled snapshot with GitHub refresh support.</p>
-            </div>
-            <button class="refresh-button" id="refreshWhitelist" type="button">Refresh</button>
-          </div>
-        </div>
-        <dl class="meta-list">
-          <div class="meta-row">
-            <dt>Entries</dt>
-            <dd id="whitelistCount">-</dd>
-          </div>
-          <div class="meta-row">
-            <dt>Source</dt>
-            <dd id="whitelistSource">-</dd>
-          </div>
-          <div class="meta-row">
-            <dt>Last refresh</dt>
-            <dd id="whitelistFetchedAt">-</dd>
-          </div>
-          <div class="meta-row">
-            <dt>Status</dt>
-            <dd id="whitelistSyncStatus">-</dd>
-          </div>
-        </dl>
-        <p class="status-copy" id="whitelistError" aria-live="polite"></p>
-      </section>
+			<section class="card" aria-labelledby="whitelistHeading">
+				<div class="card-header">
+					<div class="card-header-row">
+						<div>
+							<h2 id="whitelistHeading">Brand Whitelist</h2>
+							<p class="caption">Bundled snapshot with GitHub refresh support.</p>
+						</div>
+						<button class="refresh-button" id="refreshWhitelist" type="button">Refresh</button>
+					</div>
+				</div>
+				<dl class="meta-list">
+					<div class="meta-row">
+						<dt>Entries</dt>
+						<dd id="whitelistCount">-</dd>
+					</div>
+					<div class="meta-row">
+						<dt>Source</dt>
+						<dd id="whitelistSource">-</dd>
+					</div>
+					<div class="meta-row">
+						<dt>Last refresh</dt>
+						<dd id="whitelistFetchedAt">-</dd>
+					</div>
+					<div class="meta-row">
+						<dt>Status</dt>
+						<dd id="whitelistSyncStatus">-</dd>
+					</div>
+				</dl>
+				<p class="status-copy" id="whitelistError" aria-live="polite"></p>
+			</section>
 
-      <p class="credit">
-        Brand allowlist source:
-        <a href="https://github.com/chris-mosley/AmazonBrandFilterList" target="_blank" rel="noreferrer">
-          AmazonBrandFilterList by Chris Mosley
-        </a>
-        (MIT).
-      </p>
+			<p class="credit">
+				Brand allowlist source:
+				<a
+					href="https://github.com/chris-mosley/AmazonBrandFilterList"
+					target="_blank"
+					rel="noreferrer"
+				>
+					AmazonBrandFilterList by Chris Mosley
+				</a>
+				(MIT).
+			</p>
 
-      <p class="status" id="status" aria-live="polite"></p>
-    </main>
+			<p class="status" id="status" aria-live="polite"></p>
+		</main>
 
-    <script src="prime-rank-shared.js"></script>
-    <script src="popup.js"></script>
-  </body>
+		<script src="prime-rank-shared.js"></script>
+		<script src="popup.js"></script>
+	</body>
 </html>

@@ -5,16 +5,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const root = path.resolve(__dirname, "..");
-const backgroundSource = fs.readFileSync(
-	path.join(root, "background.js"),
-	"utf8",
-);
+const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8");
 
-function createBackgroundHarness({
-	initialStorage = {},
-	fetchImpl,
-	existingAlarm = null,
-} = {}) {
+function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm = null } = {}) {
 	const storage = { ...initialStorage };
 	let alarm = existingAlarm;
 	const calls = {
@@ -135,20 +128,14 @@ function createBackgroundHarness({
 			await new Promise((resolve) => setImmediate(resolve));
 		},
 		async sync(options = {}) {
-			return vm.runInContext(
-				`syncBrandWhitelist(${JSON.stringify(options)})`,
-				context,
-			);
+			return vm.runInContext(`syncBrandWhitelist(${JSON.stringify(options)})`, context);
 		},
 		async send(message) {
 			const listener = listeners.message[0];
 			assert.ok(listener, "background message listener registered");
 			return new Promise((resolve, reject) => {
-				const keepAlive = listener(message, {}, (response) =>
-					resolve(response),
-				);
-				if (keepAlive !== true)
-					reject(new Error("Expected async message response"));
+				const keepAlive = listener(message, {}, (response) => resolve(response));
+				if (keepAlive !== true) reject(new Error("Expected async message response"));
 			});
 		},
 	};
@@ -172,15 +159,10 @@ function successfulResponse(text = "Acme\nGlobex\nInitech\nUmbrella\n") {
 test("background initializes fallback while disabled and does not fetch", async () => {
 	const harness = createBackgroundHarness();
 	await harness.ready();
-	assert.ok(
-		harness.storage.brandWhitelist.length > 0,
-		"bundled whitelist is stored",
-	);
+	assert.ok(harness.storage.brandWhitelist.length > 0, "bundled whitelist is stored");
 	assert.equal(harness.storage.brandWhitelistSource, "bundled");
 	assert.equal(harness.calls.fetch, 0);
-	assert.deepEqual(harness.calls.alarmsCleared, [
-		"prime-rank-filter-refresh-brand-whitelist",
-	]);
+	assert.deepEqual(harness.calls.alarmsCleared, ["prime-rank-filter-refresh-brand-whitelist"]);
 	const status = await harness.send({
 		type: "prime-rank-filter:get-whitelist-status",
 	});
@@ -196,10 +178,7 @@ test("enabling whitelist schedules a daily refresh and starts a sync; disabling 
 	const changeListener = harness.listeners.storageChanged[0];
 	harness.storage.brandWhitelistFetchedAt = 1;
 	harness.storage.useBrandWhitelist = true;
-	changeListener(
-		{ useBrandWhitelist: { oldValue: false, newValue: true } },
-		"local",
-	);
+	changeListener({ useBrandWhitelist: { oldValue: false, newValue: true } }, "local");
 	await harness.ready();
 	assert.equal(harness.calls.alarmsCreated.length, 1);
 	assert.deepEqual(JSON.parse(JSON.stringify(harness.calls.alarmsCreated[0])), {
@@ -209,15 +188,9 @@ test("enabling whitelist schedules a daily refresh and starts a sync; disabling 
 	assert.equal(harness.calls.fetch, 1);
 
 	harness.storage.useBrandWhitelist = false;
-	changeListener(
-		{ useBrandWhitelist: { oldValue: true, newValue: false } },
-		"local",
-	);
+	changeListener({ useBrandWhitelist: { oldValue: true, newValue: false } }, "local");
 	await harness.ready();
-	assert.equal(
-		harness.calls.alarmsCleared.at(-1),
-		"prime-rank-filter-refresh-brand-whitelist",
-	);
+	assert.equal(harness.calls.alarmsCleared.at(-1), "prime-rank-filter-refresh-brand-whitelist");
 });
 
 test("concurrent refresh requests share one remote request", async () => {

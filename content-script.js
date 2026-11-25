@@ -48,13 +48,7 @@ const BRAND_TEXT_SELECTORS = [
 	"[data-cy='brand'] span",
 	".a-size-base.a-color-secondary",
 ];
-const PRIME_TOKEN_ATTRIBUTE_NAMES = [
-	"href",
-	"data-url",
-	"data-query",
-	"data-a-modal",
-	"value",
-];
+const PRIME_TOKEN_ATTRIBUTE_NAMES = ["href", "data-url", "data-query", "data-a-modal", "value"];
 const PRIME_TOKEN_ATTRIBUTE_SELECTOR = PRIME_TOKEN_KEYS.flatMap((key) => [
 	`a[href*='${key}']`,
 	`[data-url*='${key}']`,
@@ -80,10 +74,9 @@ const SPONSORED_STRUCTURAL_SELECTOR = [
 	"[id^='sp_']",
 	...SPONSORED_LABEL_SELECTORS,
 ].join(", ");
-const SPONSORED_TEXT_SELECTORS = [
-	...SPONSORED_LABEL_SELECTORS,
-	...SPONSORED_DATA_SELECTORS,
-].join(", ");
+const SPONSORED_TEXT_SELECTORS = [...SPONSORED_LABEL_SELECTORS, ...SPONSORED_DATA_SELECTORS].join(
+	", ",
+);
 const SPONSORED_SIGNAL_SELECTOR = [
 	"[data-ad-feedback-label-id]",
 	"[data-ad-feedback-payload]",
@@ -183,9 +176,7 @@ function updatePageStatus(partialStatus) {
 function getTextCandidates(root, selectors) {
 	const seen = new Set();
 	const values = [];
-	const normalizedSelectors = Array.isArray(selectors)
-		? selectors
-		: [selectors];
+	const normalizedSelectors = Array.isArray(selectors) ? selectors : [selectors];
 
 	for (const selector of normalizedSelectors) {
 		if (!selector) {
@@ -267,9 +258,7 @@ function resolveResultCardRoot(node) {
 	}
 
 	return (
-		node.closest(
-			"div.s-widget-container[data-csa-c-type='item'][data-csa-c-item-id*='.asin']",
-		) ||
+		node.closest("div.s-widget-container[data-csa-c-type='item'][data-csa-c-item-id*='.asin']") ||
 		node.closest("div[data-component-type='s-search-result'][data-asin]") ||
 		node.closest("div[data-component-type='s-impression-counter']") ||
 		null
@@ -330,9 +319,7 @@ function addScoredPrimeTokens(scoresByToken, text, score) {
 }
 
 function addAttributePrimeTokenCandidates(scoresByToken) {
-	for (const element of document.querySelectorAll(
-		PRIME_TOKEN_ATTRIBUTE_SELECTOR,
-	)) {
+	for (const element of document.querySelectorAll(PRIME_TOKEN_ATTRIBUTE_SELECTOR)) {
 		for (const attributeName of PRIME_TOKEN_ATTRIBUTE_NAMES) {
 			const attributeValue = element.getAttribute(attributeName);
 
@@ -404,9 +391,7 @@ function learnPrimeToken(token) {
 	}
 
 	STATE.primeTokensByHost = nextTokens;
-	extensionApi.storage.local
-		.set({ primeTokensByHost: nextTokens })
-		.catch(() => {});
+	extensionApi.storage.local.set({ primeTokensByHost: nextTokens }).catch(() => {});
 }
 
 function resolvePrimeToken() {
@@ -430,8 +415,7 @@ function resolvePrimeToken() {
 	}
 
 	const resolvedPrimeToken =
-		pagePrimeToken ||
-		resolvePrimeTokenForHost(getPageHostname(), STATE.primeTokensByHost);
+		pagePrimeToken || resolvePrimeTokenForHost(getPageHostname(), STATE.primeTokensByHost);
 
 	STATE.primeTokenHref = window.location.href;
 	STATE.primeTokenValue = resolvedPrimeToken;
@@ -506,9 +490,7 @@ function ensureBrandIndex() {
 }
 
 function parseRatingsCount(card) {
-	return parseRatingsCountFromTexts(
-		getTextCandidates(card, RATING_TEXT_SELECTORS),
-	);
+	return parseRatingsCountFromTexts(getTextCandidates(card, RATING_TEXT_SELECTORS));
 }
 
 function getSponsoredDetectionScopes(card) {
@@ -574,7 +556,7 @@ function isSponsoredCard(card) {
 function scopeHasSponsoredStructure(scope) {
 	return Boolean(
 		scope.matches?.(SPONSORED_STRUCTURAL_SELECTOR) ||
-			scope.querySelector?.(SPONSORED_STRUCTURAL_SELECTOR),
+		scope.querySelector?.(SPONSORED_STRUCTURAL_SELECTOR),
 	);
 }
 
@@ -592,9 +574,7 @@ function getSponsoredAttributeTexts(scope) {
 function scopeHasSponsoredText(scope) {
 	return (
 		getSponsoredAttributeTexts(scope).some(matchesSponsoredLabelText) ||
-		getTextCandidates(scope, SPONSORED_TEXT_SELECTORS).some(
-			matchesSponsoredLabelText,
-		)
+		getTextCandidates(scope, SPONSORED_TEXT_SELECTORS).some(matchesSponsoredLabelText)
 	);
 }
 
@@ -620,16 +600,11 @@ function isSponsoredCardUncached(card) {
 
 function evaluateCard(card) {
 	const ratingsCount = parseRatingsCount(card);
-	const sponsored = STATE.settings.hideSponsoredResults
-		? isSponsoredCard(card)
-		: false;
+	const sponsored = STATE.settings.hideSponsoredResults ? isSponsoredCard(card) : false;
 	const brandIndex = ensureBrandIndex();
 	const matchedBrand =
 		STATE.settings.useBrandWhitelist && brandIndex
-			? matchWhitelistedBrand(
-					getTextCandidates(card, BRAND_TEXT_SELECTORS),
-					brandIndex,
-				)
+			? matchWhitelistedBrand(getTextCandidates(card, BRAND_TEXT_SELECTORS), brandIndex)
 			: "";
 	const hiddenReasons = [];
 
@@ -672,9 +647,7 @@ function applyEvaluation(card, evaluation) {
 			? "allowed"
 			: "blocked"
 		: "off";
-	card.dataset.primeRankSponsored = evaluation.sponsored
-		? "sponsored"
-		: "organic";
+	card.dataset.primeRankSponsored = evaluation.sponsored ? "sponsored" : "organic";
 }
 
 function applyProductFiltersToCards(cards) {
@@ -695,9 +668,7 @@ function clearCardState(card) {
 }
 
 function clearSponsoredModuleState() {
-	for (const node of document.querySelectorAll(
-		"[data-prime-rank-sponsored-module='hidden']",
-	)) {
+	for (const node of document.querySelectorAll("[data-prime-rank-sponsored-module='hidden']")) {
 		if (node.dataset.primeRankFilter !== "hidden") {
 			node.style.removeProperty("display");
 		}
@@ -745,10 +716,7 @@ function getStandaloneSponsoredBlocks(root = document.body) {
 	// Keep one target per overlapping branch so the status badge counts modules,
 	// not each nested wrapper carrying a sponsored marker.
 	return Array.from(blocks).filter(
-		(block) =>
-			!Array.from(blocks).some(
-				(other) => other !== block && other.contains(block),
-			),
+		(block) => !Array.from(blocks).some((other) => other !== block && other.contains(block)),
 	);
 }
 
@@ -758,9 +726,7 @@ function applyStandaloneSponsoredBlocks(root = document.body) {
 	// A block may stop matching as soon as Amazon removes its last sponsored
 	// signal. Reconcile our markers against the current matches so stale hides
 	// are released during both incremental updates and full refreshes.
-	for (const node of document.querySelectorAll(
-		"[data-prime-rank-sponsored-module='hidden']",
-	)) {
+	for (const node of document.querySelectorAll("[data-prime-rank-sponsored-module='hidden']")) {
 		if (matchedBlocks.has(node)) {
 			continue;
 		}
@@ -778,9 +744,7 @@ function applyStandaloneSponsoredBlocks(root = document.body) {
 }
 
 function resetProductFilters() {
-	for (const card of getSearchResultCards(
-		findResultsContainer() || document.body,
-	)) {
+	for (const card of getSearchResultCards(findResultsContainer() || document.body)) {
 		clearCardState(card);
 	}
 
@@ -814,9 +778,8 @@ function summarizeResults(container = findResultsContainer()) {
 		hiddenByRatings: 0,
 		hiddenByBrand: 0,
 		hiddenBySponsored: 0,
-		hiddenSponsoredModules: document.querySelectorAll(
-			"[data-prime-rank-sponsored-module='hidden']",
-		).length,
+		hiddenSponsoredModules: document.querySelectorAll("[data-prime-rank-sponsored-module='hidden']")
+			.length,
 	};
 
 	for (const card of cards) {
@@ -827,14 +790,9 @@ function summarizeResults(container = findResultsContainer()) {
 }
 
 function addCardToSummary(summary, card) {
-	const hiddenByModule = Boolean(
-		card.closest("[data-prime-rank-sponsored-module='hidden']"),
-	);
-	const hiddenReasons = (card.dataset.primeRankHiddenReasons || "")
-		.split(",")
-		.filter(Boolean);
-	const isVisible =
-		card.dataset.primeRankFilter !== "hidden" && hiddenByModule === false;
+	const hiddenByModule = Boolean(card.closest("[data-prime-rank-sponsored-module='hidden']"));
+	const hiddenReasons = (card.dataset.primeRankHiddenReasons || "").split(",").filter(Boolean);
+	const isVisible = card.dataset.primeRankFilter !== "hidden" && hiddenByModule === false;
 
 	if (isVisible) {
 		summary.visibleCount += 1;
@@ -860,8 +818,7 @@ function notifyBadgeCount() {
 	extensionApi.runtime
 		.sendMessage({
 			type: "prime-rank-filter:update-badge",
-			hiddenCount:
-				STATE.pageStatus.hiddenCount + STATE.pageStatus.hiddenSponsoredModules,
+			hiddenCount: STATE.pageStatus.hiddenCount + STATE.pageStatus.hiddenSponsoredModules,
 			enabled: STATE.settings.enabled,
 			supportedPage: STATE.pageStatus.supportedPage,
 		})
@@ -935,10 +892,7 @@ function mutationAddsStandaloneSponsoredModule(mutation) {
 
 function mutationAddsResultsContainer(mutation) {
 	for (const node of mutation.addedNodes) {
-		if (
-			node instanceof Element &&
-			matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)
-		) {
+		if (node instanceof Element && matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)) {
 			return true;
 		}
 	}
@@ -974,9 +928,7 @@ function rememberCardsInNode(node, changedCards) {
 
 function getMutationElementTarget(mutation) {
 	const target =
-		mutation.type === "characterData"
-			? mutation.target.parentElement
-			: mutation.target;
+		mutation.type === "characterData" ? mutation.target.parentElement : mutation.target;
 
 	return target instanceof Element ? target : null;
 }
@@ -984,10 +936,7 @@ function getMutationElementTarget(mutation) {
 function collectChildListMutation(mutation, changedCards) {
 	rememberChangedCard(mutation.target, changedCards);
 
-	if (
-		mutationAddsResultsContainer(mutation) ||
-		mutationAddsStandaloneSponsoredModule(mutation)
-	) {
+	if (mutationAddsResultsContainer(mutation) || mutationAddsStandaloneSponsoredModule(mutation)) {
 		return true;
 	}
 
@@ -1041,8 +990,7 @@ function handleResultsMutations(mutations, container) {
 		return;
 	}
 
-	const { changedCards, needsFullRefresh, sawRemoval } =
-		summarizeObservedMutations(mutations);
+	const { changedCards, needsFullRefresh, sawRemoval } = summarizeObservedMutations(mutations);
 
 	if (needsFullRefresh) {
 		scheduleApply({ fullRefresh: true });
@@ -1103,11 +1051,7 @@ function ensureResultsObserver(container) {
 function ensureBootstrapObserver() {
 	const root = document.body || document.documentElement;
 
-	if (
-		STATE.bootstrapObserver ||
-		!(root instanceof Element) ||
-		!isSearchPageUrl()
-	) {
+	if (STATE.bootstrapObserver || !(root instanceof Element) || !isSearchPageUrl()) {
 		return;
 	}
 
@@ -1223,9 +1167,7 @@ function applyStoredWhitelistChanges(changes) {
 		return false;
 	}
 
-	STATE.brandWhitelist = normalizeBrandWhitelist(
-		changes.brandWhitelist.newValue,
-	);
+	STATE.brandWhitelist = normalizeBrandWhitelist(changes.brandWhitelist.newValue);
 	STATE.brandIndex = null;
 	return true;
 }
@@ -1235,24 +1177,20 @@ function applyStoredPrimeTokenChanges(changes) {
 		return false;
 	}
 
-	STATE.primeTokensByHost = normalizePrimeTokenMap(
-		changes.primeTokensByHost.newValue,
-	);
+	STATE.primeTokensByHost = normalizePrimeTokenMap(changes.primeTokensByHost.newValue);
 	resetPrimeTokenCache();
 	return true;
 }
 
 function registerMessageHandlers() {
-	extensionApi.runtime.onMessage.addListener(
-		(message, _sender, sendResponse) => {
-			if (message?.type !== "prime-rank-filter:get-page-status") {
-				return undefined;
-			}
-
-			sendResponse({ ...STATE.pageStatus, enabled: STATE.settings.enabled });
+	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+		if (message?.type !== "prime-rank-filter:get-page-status") {
 			return undefined;
-		},
-	);
+		}
+
+		sendResponse({ ...STATE.pageStatus, enabled: STATE.settings.enabled });
+		return undefined;
+	});
 }
 
 function disableProductFiltering() {
@@ -1343,9 +1281,7 @@ async function init() {
 
 	STATE.settings = sanitizeSettings(storedValues);
 	STATE.brandWhitelist = normalizeBrandWhitelist(storedValues.brandWhitelist);
-	STATE.primeTokensByHost = normalizePrimeTokenMap(
-		storedValues.primeTokensByHost,
-	);
+	STATE.primeTokensByHost = normalizePrimeTokenMap(storedValues.primeTokensByHost);
 
 	observeSettingsChanges();
 	observeNavigationChanges();
