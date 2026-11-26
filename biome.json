@@ -1,6 +1,37 @@
 {
 	"$schema": "https://biomejs.dev/schemas/2.6.6/schema.json",
-	"extends": ["../githooks/biome.jsonc"],
+	"assist": { "enabled": false },
+	"formatter": { "enabled": false },
+	"javascript": {
+		"linter": { "enabled": false }
+	},
+	"css": {
+		"formatter": { "enabled": false },
+		"linter": { "enabled": true },
+		"parser": { "tailwindDirectives": true }
+	},
+	"json": {
+		"formatter": { "enabled": false },
+		"linter": { "enabled": true }
+	},
+	"graphql": {
+		"formatter": { "enabled": false },
+		"linter": { "enabled": true }
+	},
+	"html": {
+		"formatter": { "enabled": false },
+		"linter": { "enabled": true }
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "all",
+			"style": {
+				"noHexColors": "off",
+				"noExcessiveLinesPerFile": "off"
+			}
+		}
+	},
 	"vcs": {
 		"clientKind": "git",
 		"enabled": true,

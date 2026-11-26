@@ -16,11 +16,12 @@ function createControlledMutationObserverSet() {
 	const observers = [];
 
 	class ControlledMutationObserver {
-		constructor(callback) {
-			this.callback = callback;
+		constructor(onRecords) {
+			this.onRecords = onRecords;
 			this.options = null;
 			this.target = null;
 			this.disconnected = false;
+			this.records = [];
 			observers.push(this);
 		}
 
@@ -35,12 +36,14 @@ function createControlledMutationObserverSet() {
 		}
 
 		takeRecords() {
-			return [];
+			const pending = this.records;
+			this.records = [];
+			return pending;
 		}
 
 		dispatch(records) {
 			if (!this.disconnected) {
-				this.callback(records, this);
+				this.onRecords(records, this);
 			}
 		}
 	}
@@ -48,16 +51,67 @@ function createControlledMutationObserverSet() {
 	return { MutationObserver: ControlledMutationObserver, observers };
 }
 
+async function drainMicrotasks(remaining = 10) {
+	if (remaining <= 0) {
+		return;
+	}
+
+	await Promise.resolve();
+	await drainMicrotasks(remaining - 1);
+}
+
+async function flushPendingTimers(pendingTimers, remaining = 100) {
+	if (remaining <= 0 || pendingTimers.size === 0) {
+		return;
+	}
+
+	const nextEntry = pendingTimers.entries().next().value;
+
+	if (!nextEntry) {
+		return;
+	}
+
+	const [id, fn] = nextEntry;
+	pendingTimers.delete(id);
+	fn();
+	await drainMicrotasks();
+	await flushPendingTimers(pendingTimers, remaining - 1);
+}
+
+function createFakeTimers() {
+	let nextTimerId = 1;
+	const pendingTimers = new Map();
+
+	function scheduleTimeout(fn) {
+		const id = nextTimerId;
+		nextTimerId += 1;
+		pendingTimers.set(id, fn);
+		return id;
+	}
+
+	function cancelTimeout(id) {
+		pendingTimers.delete(id);
+	}
+
+	async function flushTimers() {
+		await drainMicrotasks();
+		await flushPendingTimers(pendingTimers);
+	}
+
+	return { scheduleTimeout, cancelTimeout, flushTimers };
+}
+
 function createTestWindow(html, url, replacedUrls, MutationObserver) {
 	const { document, window: domWindow } = parseHTML(
 		`<!DOCTYPE html><html><body>${html}</body></html>`,
 	);
+	const { scheduleTimeout, cancelTimeout, flushTimers } = createFakeTimers();
 
 	// LinkeDOM's window setters write to Node globals. Keep browser state local
 	// so observers and timers from another test cannot navigate this page.
 	const window = {
-		setTimeout,
-		clearTimeout,
+		setTimeout: scheduleTimeout,
+		clearTimeout: cancelTimeout,
 		queueMicrotask,
 		console,
 		URL,
@@ -75,7 +129,7 @@ function createTestWindow(html, url, replacedUrls, MutationObserver) {
 		},
 	};
 
-	return { document, window };
+	return { document, window, flushTimers };
 }
 
 function getStorageChanges(storageData, values) {
@@ -130,9 +184,8 @@ function createRuntimeApi(sentMessages, runtimeMessageListeners) {
 				runtimeMessageListeners.push(listener);
 			},
 		},
-		sendMessage: (msg) => {
+		sendMessage: async (msg) => {
 			sentMessages.push(msg);
-			return Promise.resolve();
 		},
 	};
 }
@@ -157,7 +210,7 @@ function createTestEnv(options = {}) {
 	const runtimeMessageListeners = [];
 	const storageChangeListeners = [];
 	const replacedUrls = [];
-	const { document, window } = createTestWindow(
+	const { document, window, flushTimers } = createTestWindow(
 		html,
 		url,
 		replacedUrls,
@@ -171,6 +224,7 @@ function createTestEnv(options = {}) {
 	return {
 		document,
 		window,
+		flushTimers,
 		shared: loadSharedApi(),
 		extensionApi,
 		storageData,
@@ -187,6 +241,7 @@ function createTestEnv(options = {}) {
 
 function executeContentScript(env) {
 	const contentGlobal = {
+		...env.window,
 		browser: env.extensionApi,
 		PrimeRankShared: env.shared,
 	};
@@ -215,15 +270,9 @@ function executeContentScript(env) {
 		URL,
 		queueMicrotask,
 		console,
-		setTimeout,
-		clearTimeout,
+		env.window.setTimeout,
+		env.window.clearTimeout,
 	);
-}
-
-function waitFor(ms = 0) {
-	return new Promise((resolve) => {
-		setTimeout(resolve, ms);
-	});
 }
 
 function dispatchResultMutation(env, record) {
@@ -237,13 +286,13 @@ function dispatchResultMutation(env, record) {
 async function runContentScript(options = {}) {
 	const env = createTestEnv(options);
 	executeContentScript(env);
-	await waitFor(220);
+	await env.flushTimers();
 	return env;
 }
 
-function getPageStatus(env) {
+async function getPageStatus(env) {
 	return new Promise((resolve, reject) => {
-		if (!env.runtimeMessageListeners.length) {
+		if (env.runtimeMessageListeners.length === 0) {
 			reject(new Error("content script registered no message handler"));
 			return;
 		}
@@ -508,7 +557,7 @@ test("shipped script updates review thresholds, sponsored blocking, and brand fi
 		minimumRatings: 0,
 		hideSponsoredResults: false,
 	});
-	await waitFor(220);
+	await env.flushTimers();
 	for (const asin of ["B000TEST02", "B000TEST03", "B000TEST05"]) {
 		assert.equal(card(asin).dataset.primeRankFilter, "visible", asin);
 	}
@@ -516,7 +565,7 @@ test("shipped script updates review thresholds, sponsored blocking, and brand fi
 		useBrandWhitelist: true,
 		brandWhitelist: ["Samsung", "Apple", "Sony"],
 	});
-	await waitFor(220);
+	await env.flushTimers();
 	assert.equal(card("B000TEST01").dataset.primeRankFilter, "visible");
 	assert.equal(card("B000TEST01").dataset.primeRankBrand, "Samsung");
 	assert.equal(card("B000TEST02").dataset.primeRankFilter, "hidden");
@@ -539,7 +588,7 @@ test("content script applies filters when results load after init", async () => 
 	assert.equal(env.document.querySelector("[data-asin]"), null);
 
 	env.document.body.innerHTML = fixtureHtml;
-	await waitFor(250);
+	await env.flushTimers();
 
 	const lateCard = env.document.querySelector("[data-asin='B000TEST02']");
 	assert.ok(lateCard, "late-loaded result card should exist");
@@ -560,11 +609,11 @@ test("content script canonicalizes after cards enter an initially empty results 
 	assert.deepEqual(env.replacedUrls, [], "empty results do not redirect yet");
 	container.innerHTML =
 		'<div data-component-type="s-search-result" data-asin="LATE01"><h2>Goartea</h2></div>';
-	await waitFor(250);
+	await env.flushTimers();
 
 	assert.equal(env.replacedUrls.length, 1, "late results trigger canonicalization");
-	assert.match(env.replacedUrls[0], /p_85%3A5690392011/);
-	assert.match(env.replacedUrls[0], /s=review-rank/);
+	assert.match(env.replacedUrls[0], /p_85%3A5690392011/u);
+	assert.match(env.replacedUrls[0], /s=review-rank/u);
 	const status = await getPageStatus(env);
 	assert.equal(status.primeStatus, "enforced");
 	assert.equal(status.sortStatus, "review-rank");
@@ -575,7 +624,7 @@ for (const title of ["Sponsored: A Memoir", "Unsponsored: A Memoir"]) {
 		const env = await runContentScript();
 		const card = env.document.querySelector("[data-asin='B000TEST01']");
 		card.querySelector("h2").textContent = title;
-		await waitFor(250);
+		await env.flushTimers();
 
 		assert.equal(card.dataset.primeRankFilter, "visible");
 		assert.equal(card.dataset.primeRankSponsored, "organic");
@@ -605,37 +654,37 @@ test("standalone sponsored modules outside results are observed and restored whe
 	const fixtureModule = env.document.querySelector(
 		"[data-component-type='s-impression-logger'] .sg-col-inner",
 	);
-	const module = env.document.createElement("div");
-	module.className = "sg-col-inner";
-	module.innerHTML = '<div class="ad-signal">An ad</div>';
-	env.document.body.append(module);
-	await waitFor(40);
-	assert.equal(module.dataset.primeRankSponsoredModule, undefined);
+	const adModule = env.document.createElement("div");
+	adModule.className = "sg-col-inner";
+	adModule.innerHTML = '<div class="ad-signal">An ad</div>';
+	env.document.body.append(adModule);
+	await env.flushTimers();
+	assert.equal(adModule.dataset.primeRankSponsoredModule, undefined);
 
-	module.querySelector(".ad-signal").setAttribute("data-ad-feedback-label-id", "sponsored-label");
-	await waitFor(250);
+	adModule.querySelector(".ad-signal").setAttribute("data-ad-feedback-label-id", "sponsored-label");
+	await env.flushTimers();
 
-	assert.equal(module.dataset.primeRankSponsoredModule, "hidden");
-	assert.equal(module.style.getPropertyValue("display"), "none");
+	assert.equal(adModule.dataset.primeRankSponsoredModule, "hidden");
+	assert.equal(adModule.style.getPropertyValue("display"), "none");
 	assert.equal(fixtureModule.dataset.primeRankSponsoredModule, "hidden");
 	assert.ok(!results.style.getPropertyValue("display"));
 
 	await env.extensionApi.storage.local.set({ hideSponsoredResults: false });
-	await waitFor(250);
-	assert.equal(module.dataset.primeRankSponsoredModule, undefined);
-	assert.ok(!module.style.getPropertyValue("display"));
+	await env.flushTimers();
+	assert.equal(adModule.dataset.primeRankSponsoredModule, undefined);
+	assert.ok(!adModule.style.getPropertyValue("display"));
 	assert.equal(fixtureModule.dataset.primeRankSponsoredModule, undefined);
 	assert.ok(!fixtureModule.style.getPropertyValue("display"));
 
 	await env.extensionApi.storage.local.set({ hideSponsoredResults: true });
-	await waitFor(250);
-	assert.equal(module.dataset.primeRankSponsoredModule, "hidden");
+	await env.flushTimers();
+	assert.equal(adModule.dataset.primeRankSponsoredModule, "hidden");
 	assert.equal(fixtureModule.dataset.primeRankSponsoredModule, "hidden");
 
 	await env.extensionApi.storage.local.set({ enabled: false });
-	await waitFor(250);
-	assert.equal(module.dataset.primeRankSponsoredModule, undefined);
-	assert.ok(!module.style.getPropertyValue("display"));
+	await env.flushTimers();
+	assert.equal(adModule.dataset.primeRankSponsoredModule, undefined);
+	assert.ok(!adModule.style.getPropertyValue("display"));
 	assert.equal(fixtureModule.dataset.primeRankSponsoredModule, undefined);
 	assert.ok(!fixtureModule.style.getPropertyValue("display"));
 });
@@ -673,7 +722,7 @@ test("standalone modules are restored when their last sponsored signal disappear
 		target: attributeSignal,
 		attributeName: "data-ad-feedback-label-id",
 	});
-	await waitFor(250);
+	await env.flushTimers();
 	assert.equal(
 		attributeModule.dataset.primeRankSponsoredModule,
 		undefined,
@@ -703,11 +752,11 @@ test("standalone modules are restored when their last sponsored signal disappear
 		target: recycledModule,
 		attributeName: "data-asin",
 	});
-	await waitFor(250);
+	await env.flushTimers();
 
-	for (const module of [attributeModule, subtreeModule]) {
-		assert.equal(module.dataset.primeRankSponsoredModule, undefined);
-		assert.ok(!module.style.getPropertyValue("display"));
+	for (const restoredModule of [attributeModule, subtreeModule]) {
+		assert.equal(restoredModule.dataset.primeRankSponsoredModule, undefined);
+		assert.ok(!restoredModule.style.getPropertyValue("display"));
 	}
 	assert.equal(fixtureModule.dataset.primeRankSponsoredModule, "hidden");
 	assert.equal(fixtureModule.style.getPropertyValue("display"), "none");
@@ -769,7 +818,7 @@ test("nested Amazon item wrappers follow their inner result rating mutations", a
 		type: "characterData",
 		target: count,
 	});
-	await waitFor(250);
+	await env.flushTimers();
 	assert.equal(outer.dataset.primeRankReviewCount, "1000");
 	assert.equal(outer.dataset.primeRankFilter, "visible");
 	assert.ok(!outer.style.getPropertyValue("display"));
@@ -780,7 +829,7 @@ test("nested Amazon item wrappers follow their inner result rating mutations", a
 		type: "characterData",
 		target: count,
 	});
-	await waitFor(250);
+	await env.flushTimers();
 	assert.equal(outer.dataset.primeRankReviewCount, "42");
 	assert.equal(outer.dataset.primeRankFilter, "hidden");
 	assert.equal(outer.style.getPropertyValue("display"), "none");
@@ -790,8 +839,8 @@ test("nested Amazon item wrappers follow their inner result rating mutations", a
 test("badge counts five hidden cards and one standalone module", async () => {
 	const env = await runContentScript();
 	const status = await getPageStatus(env);
-	const badgeUpdate = [...env.sentMessages]
-		.reverse()
+	const badgeUpdate = env.sentMessages
+		.toReversed()
 		.find((message) => message.type === "prime-rank-filter:update-badge");
 
 	assert.equal(status.hiddenCount, 5);
@@ -847,7 +896,7 @@ test("content script re-evaluates a card when a sponsored href is added", async 
 	assert.equal(card.dataset.primeRankFilter, "visible");
 
 	productLink.setAttribute("href", "https://aax-us-east.amazon.com/x/c/some-tracking-id");
-	await waitFor(250);
+	await env.flushTimers();
 
 	assert.equal(
 		card.dataset.primeRankFilter,
@@ -864,7 +913,7 @@ test("content script re-evaluates a card when aria-label becomes sponsored", asy
 	assert.equal(card.dataset.primeRankFilter, "visible");
 
 	card.setAttribute("aria-label", "Sponsored Ad");
-	await waitFor(250);
+	await env.flushTimers();
 
 	assert.equal(
 		card.dataset.primeRankFilter,
@@ -881,10 +930,10 @@ test("content script enforces the measured prime facet on a seller-filtered page
 	const env = await runContentScript({ url: SELLER_FILTERED_CA_URL });
 
 	assert.equal(env.replacedUrls.length, 1, "page should be redirected once");
-	assert.match(env.replacedUrls[0], /p_85%3A5690392011/);
+	assert.match(env.replacedUrls[0], /p_85%3A5690392011/u);
 	assert.match(
 		env.replacedUrls[0],
-		/rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/,
+		/rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/u,
 		"existing category and seller refinements survive",
 	);
 });
@@ -914,7 +963,7 @@ test("content script learns a marketplace prime token from Amazon's own refineme
 		"www.amazon.de": "p_85:20943776031",
 	});
 	assert.equal(env.replacedUrls.length, 1);
-	assert.match(env.replacedUrls[0], /rh=p_85%3A20943776031/);
+	assert.match(env.replacedUrls[0], /rh=p_85%3A20943776031/u);
 });
 
 test("content script reuses a learned token where Amazon hides the prime facet", async () => {
@@ -924,7 +973,7 @@ test("content script reuses a learned token where Amazon hides the prime facet",
 	});
 
 	assert.equal(env.replacedUrls.length, 1);
-	assert.match(env.replacedUrls[0], /rh=p_6%3AA2HMM5KJS65BH3%2Cp_85%3A20943776031/);
+	assert.match(env.replacedUrls[0], /rh=p_6%3AA2HMM5KJS65BH3%2Cp_85%3A20943776031/u);
 });
 
 test("content script keeps a Prime facet already present when enforcement starts off", async () => {
@@ -953,7 +1002,7 @@ test("content script auto-reloads to drop prime facet when enforcePrime is toggl
 	assert.deepEqual(env.replacedUrls, [], "already has prime facet");
 
 	await env.extensionApi.storage.local.set({ enforcePrime: false });
-	await waitFor(200);
+	await env.flushTimers();
 
 	assert.equal(env.replacedUrls.length, 1, "auto-reloads to drop prime facet");
 	assert.equal(
@@ -969,7 +1018,7 @@ test("content script removes the Mexico Prime choice without dropping other refi
 	});
 
 	await env.extensionApi.storage.local.set({ enforcePrime: false });
-	await waitFor(200);
+	await env.flushTimers();
 
 	assert.equal(env.replacedUrls.length, 1);
 	assert.equal(
@@ -985,18 +1034,18 @@ test("one-time transition cleanup does not remove a later manual Prime selection
 	});
 
 	await env.extensionApi.storage.local.set({ enforcePrime: false });
-	await waitFor(200);
+	await env.flushTimers();
 	assert.equal(env.replacedUrls.length, 1, "the transition removes the existing facet once");
 
 	env.window.location.href =
 		"https://www.amazon.ca/s?k=goartea&s=review-rank&rh=n%3A6967215011%2Cp_85%3A5690392011";
 	await env.extensionApi.storage.local.set({ minimumRatings: 250 });
-	await waitFor(200);
+	await env.flushTimers();
 
 	assert.equal(
 		env.replacedUrls.length,
 		1,
 		"a later settings update does not consume cleanup again",
 	);
-	assert.match(env.window.location.href, /p_85%3A5690392011/);
+	assert.match(env.window.location.href, /p_85%3A5690392011/u);
 });

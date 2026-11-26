@@ -10,10 +10,12 @@ const backgroundSource = fs.readFileSync(path.join(root, "background.js"), "utf8
 function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm = null } = {}) {
 	const storage = { ...initialStorage };
 	let alarm = existingAlarm;
+	/** @type {string[]} */
+	const alarmsCleared = [];
 	const calls = {
 		fetch: 0,
 		alarmsCreated: [],
-		alarmsCleared: [],
+		alarmsCleared,
 		sentMessages: [],
 	};
 	const listeners = {
@@ -100,7 +102,7 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 	};
 	const context = vm.createContext({
 		browser: mockBrowser,
-		console: { error() {}, warn() {}, log() {} },
+		console: { debug: () => null, error: () => null, warn: () => null, log: () => null },
 		AbortController,
 		URL,
 		Date,
@@ -141,10 +143,12 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 			return vm.runInContext(`syncBrandWhitelist(${JSON.stringify(options)})`, context);
 		},
 		async send(message) {
-			const listener = listeners.message[0];
+			const [listener] = listeners.message;
 			assert.ok(listener, "background message listener registered");
 			return new Promise((resolve, reject) => {
-				const keepAlive = listener(message, {}, (response) => resolve(response));
+				const keepAlive = listener(message, {}, (response) => {
+					resolve(response);
+				});
 				if (keepAlive !== true) {
 					reject(new Error("Expected async message response"));
 				}
@@ -187,7 +191,7 @@ test("enabling whitelist schedules a daily refresh and starts a sync; disabling 
 		fetchImpl: async () => successfulResponse(),
 	});
 	await harness.ready();
-	const changeListener = harness.listeners.storageChanged[0];
+	const [changeListener] = harness.listeners.storageChanged;
 	harness.storage.brandWhitelistFetchedAt = 1;
 	harness.storage.useBrandWhitelist = true;
 	changeListener({ useBrandWhitelist: { oldValue: false, newValue: true } }, "local");
@@ -206,7 +210,7 @@ test("enabling whitelist schedules a daily refresh and starts a sync; disabling 
 });
 
 test("concurrent refresh requests share one remote request", async () => {
-	let releaseFetch;
+	let releaseFetch = null;
 	const fetchGate = new Promise((resolve) => {
 		releaseFetch = resolve;
 	});
@@ -227,12 +231,7 @@ test("concurrent refresh requests share one remote request", async () => {
 	const [firstStatus, secondStatus] = await Promise.all([first, second]);
 	assert.deepEqual(firstStatus, secondStatus);
 	assert.equal(firstStatus.source, "remote");
-	assert.deepEqual(Array.from(harness.storage.brandWhitelist), [
-		"Acme",
-		"Globex",
-		"Initech",
-		"Umbrella",
-	]);
+	assert.deepEqual([...harness.storage.brandWhitelist], ["Acme", "Globex", "Initech", "Umbrella"]);
 });
 
 test("failed refresh preserves a stored whitelist and records failure status", async () => {
@@ -279,7 +278,7 @@ test("an alarm refreshes the whitelist even when storage is enabled", async () =
 		fetchImpl: async () => successfulResponse(),
 	});
 	await harness.ready();
-	const alarmListener = harness.listeners.alarm[0];
+	const [alarmListener] = harness.listeners.alarm;
 	alarmListener({ name: "unrelated-alarm" });
 	await harness.ready();
 	assert.equal(harness.calls.fetch, 0);
@@ -307,7 +306,7 @@ test("worker startup preserves an existing daily alarm", async () => {
 });
 
 test("startup recovery leaves an in-process refresh marked as syncing", async () => {
-	let releaseFetch;
+	let releaseFetch = null;
 	const fetchGate = new Promise((resolve) => {
 		releaseFetch = resolve;
 	});

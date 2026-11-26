@@ -5,14 +5,18 @@
 	"scripts": {
 		"format": "oxfmt --write .",
 		"format:check": "oxfmt --check .",
-		"lint": "oxlint . && biome lint --files-ignore-unknown=true --no-errors-on-unmatched .",
+		"lint": "oxlint --type-aware --type-check --deny-warnings -c oxlint.config.mjs . && biome lint --files-ignore-unknown=true --no-errors-on-unmatched .",
 		"verify": "npm run lint && npm run format:check && npm test",
 		"test": "node --test"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "2.6.6",
+		"@cloudflare/oxlint-config": "0.2.0",
+		"@interfere/landmines": "0.3.2",
 		"linkedom": "^0.18.12",
 		"oxfmt": "0.80.0",
-		"oxlint": "1.95.0"
+		"oxlint": "1.95.0",
+		"oxlint-plugin-complexity": "4.2.0",
+		"oxlint-tsgolint": "7.0.2008"
 	}
 }

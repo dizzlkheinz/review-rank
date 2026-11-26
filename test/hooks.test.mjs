@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
+
 import { affectedPaths } from "../.claude/hooks/tool-paths.mjs";
 
 test("extracts Claude Edit and Write paths", () => {
@@ -55,7 +56,7 @@ test("guard blocks protected paths in Codex apply_patch calls", () => {
 	});
 
 	assert.equal(result.status, 2);
-	assert.match(result.stderr, /Blocked: \.env/);
+	assert.match(result.stderr, /Blocked: \.env/u);
 });
 
 test("guard allows ordinary Codex apply_patch calls", () => {
@@ -82,5 +83,5 @@ test("guard blocks protected snake_case paths in Codex MCP calls", () => {
 	});
 
 	assert.equal(result.status, 2);
-	assert.match(result.stderr, /Blocked: \.env/);
+	assert.match(result.stderr, /Blocked: \.env/u);
 });

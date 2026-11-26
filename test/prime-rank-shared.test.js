@@ -69,7 +69,7 @@ test("sponsored label matcher handles fuzzy obfuscated cases", () => {
 		"G e s p o n s e r t",
 		"S\u200Bponsored",
 		"Ges\u200Cponsert",
-		"Sponsor\u00adisé",
+		"Sponsor\u00ADisé",
 		"S  P  O  N  S  O  R  E  D",
 	];
 
@@ -96,7 +96,7 @@ test("buildCanonicalSearchUrl rewrites Amazon search urls deterministically", ()
 		for (const snippet of fixture.includes) {
 			assert.match(
 				result.url,
-				new RegExp(snippet.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)),
+				new RegExp(snippet.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`), "u"),
 			);
 		}
 	}
@@ -150,8 +150,8 @@ test("buildCanonicalSearchUrl adds no prime token when enforcement is off", () =
 	);
 
 	assert.equal(result.changed, true, "sort refinement is still applied");
-	assert.match(result.url, /s=review-rank/);
-	assert.doesNotMatch(result.url, /p_85/);
+	assert.match(result.url, /s=review-rank/u);
+	assert.doesNotMatch(result.url, /p_85/u);
 	assert.equal(result.primeToken, "");
 	assert.equal(result.primeEnforced, false);
 	assert.equal(result.missingPrimeToken, false, "a disabled filter is not a missing token");
@@ -224,7 +224,7 @@ test("buildCanonicalSearchUrl appends the prime facet to a seller-filtered page"
 
 	assert.equal(result.changed, true);
 	assert.equal(result.primeEnforced, true);
-	assert.match(result.url, /rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/);
+	assert.match(result.url, /rh=n%3A6967215011%2Cp_6%3AA2HMM5KJS65BH3%2Cp_85%3A5690392011/u);
 });
 
 test("buildCanonicalSearchUrl recognizes the amazon.com.mx prime key", () => {
@@ -240,7 +240,7 @@ test("buildCanonicalSearchUrl recognizes the amazon.com.mx prime key", () => {
 		primeToken: "p_n_prime_domestic:217698801011|217698802011",
 	});
 
-	assert.match(enforced.url, /rh=p_n_prime_domestic%3A217698801011%7C217698802011/);
+	assert.match(enforced.url, /rh=p_n_prime_domestic%3A217698801011%7C217698802011/u);
 });
 
 test("normalizePrimeTokenMap drops hosts and tokens it cannot trust", () => {
@@ -341,7 +341,7 @@ test("normalizeBrandWhitelist removes whitespace-only brands", () => {
 test("normalizeBrandWhitelist returns empty array for non-array input", () => {
 	assert.deepEqual(shared.normalizeBrandWhitelist("not an array"), []);
 	assert.deepEqual(shared.normalizeBrandWhitelist(null), []);
-	assert.deepEqual(shared.normalizeBrandWhitelist(undefined), []);
+	assert.deepEqual(shared.normalizeBrandWhitelist(), []);
 });
 
 // ---------------------------------------------------------------------------
@@ -440,8 +440,8 @@ test("buildCanonicalSearchUrl handles URL with no search params", () => {
 	});
 
 	assert.equal(result.changed, true);
-	assert.match(result.url, /s=review-rank/);
-	assert.match(result.url, /rh=p_85%3A2470955011/);
+	assert.match(result.url, /s=review-rank/u);
+	assert.match(result.url, /rh=p_85%3A2470955011/u);
 });
 
 test("buildCanonicalSearchUrl adds prime token to existing rh param", () => {
@@ -451,8 +451,8 @@ test("buildCanonicalSearchUrl adds prime token to existing rh param", () => {
 	);
 
 	assert.equal(result.changed, true);
-	assert.match(result.url, /p_85%3A2470955011/);
-	assert.match(result.url, /n%3A172541/);
+	assert.match(result.url, /p_85%3A2470955011/u);
+	assert.match(result.url, /n%3A172541/u);
 });
 
 test("buildCanonicalSearchUrl does not duplicate existing prime token in rh", () => {
@@ -463,7 +463,7 @@ test("buildCanonicalSearchUrl does not duplicate existing prime token in rh", ()
 
 	// The existing prime token is preserved; primeToken option should not add a duplicate
 	assert.equal(result.missingPrimeToken, false);
-	const rhMatches = result.url.match(/p_85%3A2470955011/g);
+	const rhMatches = result.url.match(/p_85%3A2470955011/gu);
 	assert.equal(rhMatches.length, 1, "prime token should appear exactly once");
 });
 

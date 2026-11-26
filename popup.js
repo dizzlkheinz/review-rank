@@ -168,7 +168,7 @@ function renderActivePageStatus(pageStatus) {
 	const status = pageStatus.primeStatus === "missing-token" ? "warning" : "active";
 
 	setPageStatus(
-		`${details.join(" · ")}. ${primeText} ` + `Threshold ${pageStatus.minimumRatings}.`,
+		`${details.join(" · ")}. ${primeText} Threshold ${pageStatus.minimumRatings}.`,
 		status,
 	);
 }
@@ -342,7 +342,13 @@ async function init() {
 	await Promise.all([loadWhitelistStatus(), loadPageStatus()]);
 }
 
-init().catch((error) => {
-	console.error("Review Rank popup failed to initialize.", error);
-	elements.status.textContent = "Unable to load extension settings.";
-});
+async function startPopup() {
+	try {
+		await init();
+	} catch (error) {
+		console.error("Review Rank popup failed to initialize.", error);
+		elements.status.textContent = "Unable to load extension settings.";
+	}
+}
+
+void startPopup();

@@ -6,7 +6,7 @@
 	if (typeof module === "object" && module.exports) {
 		module.exports = sharedApi;
 	}
-})(typeof globalThis !== "undefined" ? globalThis : this, function createPrimeRankShared() {
+})(typeof globalThis === "undefined" ? this : globalThis, function createPrimeRankShared() {
 	const DEFAULT_SETTINGS = Object.freeze({
 		enabled: true,
 		enforcePrime: true,
@@ -25,14 +25,24 @@
 		brandWhitelistSyncStatus: "idle",
 	});
 
-	const BRAND_WHITELIST_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+	const HOURS_PER_DAY = 24;
+	const MINUTES_PER_HOUR = 60;
+	const SECONDS_PER_MINUTE = 60;
+	const MS_PER_SECOND = 1000;
+	const BRAND_WHITELIST_MAX_AGE_MS =
+		HOURS_PER_DAY * MINUTES_PER_HOUR * SECONDS_PER_MINUTE * MS_PER_SECOND;
+	const MAX_MINIMUM_RATINGS = 1_000_000;
+	const MAX_STAR_RATING = 5;
+	const THOUSAND_MULTIPLIER = 1000;
+	const MILLION_MULTIPLIER = 1_000_000;
 	// Amazon does not use one Prime refinement key everywhere: amazon.ca and
 	// amazon.com expose p_85, while amazon.com.mx splits Prime into two values
 	// of p_n_prime_domestic. Several values of one key are OR-joined with "|".
 	const PRIME_TOKEN_KEYS = Object.freeze(["p_85", "p_n_prime_domestic"]);
-	const PRIME_TOKEN_PATTERN = /(?:p_85|p_n_prime_domestic):[^,&#"'\\\s)]+/g;
-	const PRIME_TOKEN_VALUE_PATTERN = /^(?:p_85|p_n_prime_domestic):[0-9A-Za-z]+(?:\|[0-9A-Za-z]+)*$/;
-	const PRIME_TOKEN_HOST_PATTERN = /^(?:[a-z0-9-]+\.)*amazon\.[a-z]{2,3}(?:\.[a-z]{2,3})?$/;
+	const PRIME_TOKEN_PATTERN = /(?:p_85|p_n_prime_domestic):[^,&#"'\\\s)]+/gu;
+	const PRIME_TOKEN_VALUE_PATTERN =
+		/^(?:p_85|p_n_prime_domestic):[0-9A-Za-z]+(?:\|[0-9A-Za-z]+)*$/u;
+	const PRIME_TOKEN_HOST_PATTERN = /^(?:[a-z0-9-]+\.)*amazon\.[a-z]{2,3}(?:\.[a-z]{2,3})?$/u;
 	// Every entry was measured against the live marketplace on 2026-08-15:
 	//   amazon.ca    /s?k=goartea&i=grocery&rh=n:6967215011,p_6:A2HMM5KJS65BH3
 	//                86 results -> 3, category and seller refinements intact.
@@ -53,23 +63,25 @@
 		"www.amazon.com": "p_85:2470955011",
 		"www.amazon.com.mx": "p_n_prime_domestic:217698801011|217698802011",
 	});
-	const BRAND_PREFIX_PATTERN = /^(brand|marque|marca|marke|visit the|by)\s+/;
-	const BRAND_SUFFIX_PATTERN = /\s+store$/;
+	const BRAND_PREFIX_PATTERN = /^(?:brand|marque|marca|marke|visit the|by)\s+/u;
+	const BRAND_SUFFIX_PATTERN = /\s+store$/u;
 	const COUNT_KEYWORD_PATTERN =
-		/\b(ratings?|reviews?|bewertung(?:en)?|rezension(?:en)?|evaluations?|avis|calificaciones?|opiniones|recensioni|recensies|avaliac(?:ao|oes)|ratings)\b/i;
-	const RATING_NUMBER_PATTERN = /\d+(?:[.,\u202f\u00a0\s]\d+)*/g;
-	const ABBREVIATED_COUNT_PATTERN = /(\d+(?:[.,]\d+)?)\s*(k|m|tsd\.?|mil)(?![\p{L}])/giu;
+		/\b(?:ratings?|reviews?|bewertung(?:en)?|rezension(?:en)?|evaluations?|avis|calificaciones?|opiniones|recensioni|recensies|avaliac(?:ao|oes)|ratings)\b/iu;
+	const RATING_NUMBER_PATTERN = /\d+(?:[.,\u202F\u00A0\s]\d+)*/gu;
+	const ABBREVIATED_COUNT_PATTERN =
+		/(?<count>\d+(?:[.,]\d+)?)\s*(?<suffix>k|m|tsd\.?|mil)(?![\p{L}])/giu;
 	const SPONSORED_TEXT_PATTERN =
-		/\b(sponsored|gesponsert|sponsorise|sponsorisé|patrocinad[oa]s?|sponsorizzat[oa]s?|gesponsord|sponsorowane|sponsrad|sponsret|sponsad|sponsorlu)\b/i;
+		/\b(?:sponsored|gesponsert|sponsorise|sponsorisé|patrocinad[oa]s?|sponsorizzat[oa]s?|gesponsord|sponsorowane|sponsrad|sponsret|sponsad|sponsorlu)\b/iu;
 
 	function normalizeMinimumRatings(value) {
-		const numericValue = Number.parseInt(String(value ?? ""), 10);
+		const rawText = String(value ?? "").trim();
+		const numericValue = Number.parseInt(rawText, 10);
 
 		if (!Number.isFinite(numericValue) || numericValue < 0) {
 			return DEFAULT_SETTINGS.minimumRatings;
 		}
 
-		return Math.min(numericValue, 1_000_000);
+		return Math.min(numericValue, MAX_MINIMUM_RATINGS);
 	}
 
 	function sanitizeSettings(rawSettings = {}) {
@@ -105,7 +117,7 @@
 	}
 
 	function parseBrandWhitelist(text) {
-		return normalizeBrandWhitelist(String(text ?? "").split(/\r?\n/));
+		return normalizeBrandWhitelist(String(text ?? "").split(/\r?\n/u));
 	}
 
 	function shouldRefreshBrandWhitelist(options = {}) {
@@ -114,7 +126,7 @@
 		const currentWhitelist = normalizeBrandWhitelist(options.brandWhitelist);
 		const fetchedAt = Number(options.brandWhitelistFetchedAt || 0);
 
-		if (!currentWhitelist.length) {
+		if (currentWhitelist.length === 0) {
 			return true;
 		}
 
@@ -124,9 +136,9 @@
 	function normalizeBrandText(value) {
 		return String(value ?? "")
 			.normalize("NFKD")
-			.replaceAll(/[\u0300-\u036f]/g, "")
+			.replaceAll(/[\u0300-\u036F]/gu, "")
 			.replaceAll("&", " and ")
-			.replaceAll(/['‘’ʼ]/g, "")
+			.replaceAll(/['‘’ʼ]/gu, "")
 			.replaceAll(/[^\p{L}\p{N}]+/gu, " ")
 			.trim()
 			.toLowerCase();
@@ -248,12 +260,12 @@
 			return null;
 		}
 
-		const normalized = token.replaceAll(/[\u202f\u00a0\s]/g, "");
+		const normalized = token.replaceAll(/[\u202F\u00A0\s]/gu, "");
 
-		if (/^\d+[.,]\d{1,2}$/.test(normalized)) {
+		if (/^\d+[.,]\d{1,2}$/u.test(normalized)) {
 			const decimalValue = Number(normalized.replace(",", "."));
 
-			if (Number.isFinite(decimalValue) && decimalValue <= 5) {
+			if (Number.isFinite(decimalValue) && decimalValue <= MAX_STAR_RATING) {
 				return {
 					type: "decimal-rating",
 					value: decimalValue,
@@ -261,7 +273,7 @@
 			}
 		}
 
-		const digitsOnly = normalized.replaceAll(/[^\d]/g, "");
+		const digitsOnly = normalized.replaceAll(/[^\d]/gu, "");
 
 		if (!digitsOnly) {
 			return null;
@@ -274,7 +286,17 @@
 	}
 
 	function parseRatingNumbers(text) {
-		return (text.match(RATING_NUMBER_PATTERN) || []).map(parseNumericToken).filter(Boolean);
+		const parsedNumbers = [];
+
+		for (const token of text.match(RATING_NUMBER_PATTERN) || []) {
+			const parsed = parseNumericToken(token);
+
+			if (parsed) {
+				parsedNumbers.push(parsed);
+			}
+		}
+
+		return parsedNumbers;
 	}
 
 	function getIntegerRatingValues(parsedNumbers) {
@@ -294,7 +316,7 @@
 			return Math.max(...integerValues);
 		}
 
-		const valuesAboveStars = integerValues.filter((value) => value > 5);
+		const valuesAboveStars = integerValues.filter((value) => value > MAX_STAR_RATING);
 		return valuesAboveStars.length > 0 ? Math.max(...valuesAboveStars) : 0;
 	}
 
@@ -306,25 +328,25 @@
 		}
 
 		const abbreviatedCounts = [...rawText.matchAll(ABBREVIATED_COUNT_PATTERN)].map((match) => {
-			const suffix = match[2].toLowerCase();
-			const multiplier = suffix === "m" ? 1_000_000 : 1000;
-			const numericValue = Number(match[1].replace(",", "."));
+			const suffix = match.groups.suffix.toLowerCase();
+			const multiplier = suffix === "m" ? MILLION_MULTIPLIER : THOUSAND_MULTIPLIER;
+			const numericValue = Number(match.groups.count.replace(",", "."));
 			return Number.isFinite(numericValue) ? Math.round(numericValue * multiplier) : 0;
 		});
 
-		if (abbreviatedCounts.length) {
+		if (abbreviatedCounts.length > 0) {
 			return Math.max(...abbreviatedCounts);
 		}
 
 		const parsedNumbers = parseRatingNumbers(rawText);
 
-		if (!parsedNumbers.length) {
+		if (parsedNumbers.length === 0) {
 			return 0;
 		}
 
 		const integerValues = getIntegerRatingValues(parsedNumbers);
 
-		if (!integerValues.length) {
+		if (integerValues.length === 0) {
 			return 0;
 		}
 
@@ -375,14 +397,14 @@
 	// extraction.
 	function decodeRefinementText(text) {
 		return String(text ?? "")
-			.replaceAll(/%(?:25)?3A/gi, ":")
-			.replaceAll(/%(?:25)?7C/gi, "|")
-			.replaceAll(/%(?:25)?2C/gi, ",");
+			.replaceAll(/%(?:25)?3A/giu, ":")
+			.replaceAll(/%(?:25)?7C/giu, "|")
+			.replaceAll(/%(?:25)?2C/giu, ",");
 	}
 
 	function extractPrimeTokensFromText(text) {
-		return uniq(decodeRefinementText(text).match(PRIME_TOKEN_PATTERN) || []).filter(
-			isPrimeTokenValue,
+		return uniq(decodeRefinementText(text).match(PRIME_TOKEN_PATTERN) || []).filter((token) =>
+			isPrimeTokenValue(token),
 		);
 	}
 
@@ -456,7 +478,7 @@
 		}
 
 		const rhTokens = splitRhTokens(url.searchParams.get("rh"));
-		const existingPrimeToken = rhTokens.find(isPrimeRefinementToken) || "";
+		const existingPrimeToken = rhTokens.find((token) => isPrimeRefinementToken(token)) || "";
 
 		let resolvedPrimeToken = "";
 		if (enforcePrime) {
@@ -491,7 +513,7 @@
 		}
 
 		// Remove zero-width spaces, soft hyphens, and other control/non-printing chars
-		rawText = rawText.replaceAll(/[\u200b-\u200d\ufeff\u00ad]/g, "");
+		rawText = rawText.replaceAll(/[\u200B-\u200D\uFEFF\u00AD]/gu, "");
 
 		if (
 			SPONSORED_TEXT_PATTERN.test(rawText) ||
@@ -509,9 +531,9 @@
 		const cleaned = rawText
 			.toLowerCase()
 			.normalize("NFKD")
-			.replaceAll(/[\u0300-\u036f]/g, "")
+			.replaceAll(/[\u0300-\u036F]/gu, "")
 			.replaceAll(
-				/[^a-z0-9\u00c0-\u00ff\u0100-\u017f\u0400-\u04ff\u0600-\u06ff\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff]/gu,
+				/[^a-z0-9\u00C0-\u00FF\u0100-\u017F\u0400-\u04FF\u0600-\u06FF\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/gu,
 				"",
 			);
 

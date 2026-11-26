@@ -37,7 +37,7 @@ function buildWhitelistStatus(rawState) {
 	return {
 		count: whitelist.length,
 		fetchedAt: Number(rawState.brandWhitelistFetchedAt || 0),
-		source: rawState.brandWhitelistSource || (whitelist.length ? "bundled" : "unavailable"),
+		source: rawState.brandWhitelistSource || (whitelist.length > 0 ? "bundled" : "unavailable"),
 		lastAttemptAt: Number(rawState.brandWhitelistLastAttemptAt || 0),
 		lastError: String(rawState.brandWhitelistLastError || ""),
 		syncStatus: String(rawState.brandWhitelistSyncStatus || "idle"),
@@ -49,7 +49,7 @@ async function writeBundledWhitelist(options = {}) {
 	const loadedAt = Number(options.loadedAt || Date.now());
 	const bundledWhitelist = normalizeBrandWhitelist(getBundledBrandWhitelist());
 
-	if (!bundledWhitelist.length) {
+	if (bundledWhitelist.length === 0) {
 		throw new Error("Bundled whitelist snapshot is empty.");
 	}
 
@@ -79,6 +79,10 @@ async function ensureBundledWhitelistFallback() {
 
 const WHITELIST_FETCH_TIMEOUT_MS = 30_000;
 const WHITELIST_MAX_SIZE_BYTES = 1_048_576;
+const MIN_EXPECTED_WHITELIST_SIZE = 5;
+const HOURS_PER_DAY = 24;
+const MINUTES_PER_HOUR = 60;
+const REFRESH_INTERVAL_MINUTES = HOURS_PER_DAY * MINUTES_PER_HOUR;
 
 function assertWhitelistResponseOk(response) {
 	if (!response.ok) {
@@ -105,14 +109,16 @@ function assertWhitelistBodySize(text) {
 }
 
 function warnOnSuspiciousWhitelist(brands) {
-	if (brands.length > 0 && brands.length < 5) {
+	if (brands.length > 0 && brands.length < MIN_EXPECTED_WHITELIST_SIZE) {
 		console.warn(`Review Rank: whitelist suspiciously small (${brands.length} entries).`);
 	}
 }
 
 async function fetchRemoteBrandWhitelist() {
 	const controller = new AbortController();
-	const timeoutId = setTimeout(() => controller.abort(), WHITELIST_FETCH_TIMEOUT_MS);
+	const timeoutId = setTimeout(() => {
+		controller.abort();
+	}, WHITELIST_FETCH_TIMEOUT_MS);
 
 	try {
 		const response = await fetch(BRAND_WHITELIST_URL, {
@@ -133,7 +139,7 @@ async function fetchRemoteBrandWhitelist() {
 	}
 }
 
-function shouldSkipWhitelistSync(force, state) {
+function shouldSkipWhitelistRefresh(force, state) {
 	return (
 		!force &&
 		!shouldRefreshBrandWhitelist({
@@ -165,7 +171,7 @@ function buildRemoteWhitelistState(remoteWhitelist, attemptAt) {
 async function fetchUsableRemoteWhitelist() {
 	const remoteWhitelist = await fetchRemoteBrandWhitelist();
 
-	if (!remoteWhitelist.length) {
+	if (remoteWhitelist.length === 0) {
 		throw new Error("Whitelist fetch returned an empty list.");
 	}
 
@@ -185,7 +191,7 @@ function getErrorMessage(error) {
 async function recordWhitelistSyncFailure(error, currentWhitelist, attemptAt) {
 	const lastError = getErrorMessage(error);
 
-	if (!currentWhitelist.length) {
+	if (currentWhitelist.length === 0) {
 		return writeBundledWhitelist({
 			loadedAt: attemptAt,
 			lastError,
@@ -202,19 +208,19 @@ async function recordWhitelistSyncFailure(error, currentWhitelist, attemptAt) {
 	return buildWhitelistStatus(await getStoredWhitelistState());
 }
 
-async function runBrandWhitelistSync(options = {}) {
+async function runBrandWhitelistRefresh(options = {}) {
 	const force = options.force === true;
 	const attemptAt = Date.now();
 	const storedState = await getStoredWhitelistState();
 	const currentWhitelist = normalizeBrandWhitelist(storedState.brandWhitelist);
 
-	if (!currentWhitelist.length) {
+	if (currentWhitelist.length === 0) {
 		await ensureBundledWhitelistFallback();
 	}
 
 	const latestState = await getStoredWhitelistState();
 
-	if (shouldSkipWhitelistSync(force, latestState)) {
+	if (shouldSkipWhitelistRefresh(force, latestState)) {
 		return buildWhitelistStatus(latestState);
 	}
 
@@ -233,9 +239,13 @@ async function syncBrandWhitelist(options = {}) {
 		return activeSyncPromise;
 	}
 
-	activeSyncPromise = runBrandWhitelistSync(options).finally(() => {
-		activeSyncPromise = null;
-	});
+	activeSyncPromise = (async () => {
+		try {
+			return await runBrandWhitelistRefresh(options);
+		} finally {
+			activeSyncPromise = null;
+		}
+	})();
 
 	return activeSyncPromise;
 }
@@ -286,8 +296,8 @@ async function ensureRefreshAlarm() {
 		}
 
 		extensionApi.alarms.create(BRAND_WHITELIST_ALARM, {
-			delayInMinutes: 24 * 60,
-			periodInMinutes: 24 * 60,
+			delayInMinutes: REFRESH_INTERVAL_MINUTES,
+			periodInMinutes: REFRESH_INTERVAL_MINUTES,
 		});
 	} else if (extensionApi.alarms?.clear) {
 		extensionApi.alarms.clear(BRAND_WHITELIST_ALARM);
@@ -333,45 +343,49 @@ function updateBadge(message, sender) {
 	}
 }
 
+async function respondWithWhitelistStatus(message, sendResponse) {
+	try {
+		sendResponse(await handleWhitelistStatusMessage(message));
+	} catch (error) {
+		sendResponse({
+			error: error?.message || String(error),
+		});
+	}
+}
+
 function registerRuntimeHandlers() {
 	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 		if (message?.type === "prime-rank-filter:update-badge") {
 			updateBadge(message, _sender);
-			return undefined;
+			return false;
 		}
 
 		if (
 			message?.type !== "prime-rank-filter:get-whitelist-status" &&
 			message?.type !== "prime-rank-filter:refresh-brand-whitelist"
 		) {
-			return undefined;
+			return false;
 		}
 
-		handleWhitelistStatusMessage(message)
-			.then((response) => {
-				sendResponse(response);
-			})
-			.catch((error) => {
-				sendResponse({
-					error: error?.message || String(error),
-				});
-			});
-
+		void respondWithWhitelistStatus(message, sendResponse);
 		return true;
 	});
 }
 
 async function handleWhitelistStatusMessage(message) {
 	switch (message?.type) {
-		case "prime-rank-filter:get-whitelist-status":
+		case "prime-rank-filter:get-whitelist-status": {
 			await ensureBundledWhitelistFallback();
 			return buildWhitelistStatus(await getStoredWhitelistState());
-		case "prime-rank-filter:refresh-brand-whitelist":
+		}
+		case "prime-rank-filter:refresh-brand-whitelist": {
 			return syncBrandWhitelist({
 				force: true,
 			});
-		default:
-			return undefined;
+		}
+		default: {
+			return null;
+		}
 	}
 }
 
@@ -397,6 +411,16 @@ if (extensionApi.alarms?.onAlarm?.addListener) {
 	});
 }
 
+async function notifyNavigationChanged(tabId) {
+	try {
+		await extensionApi.tabs.sendMessage(tabId, {
+			type: "prime-rank-filter:navigation-changed",
+		});
+	} catch (error) {
+		console.debug?.("Review Rank: navigation notification skipped.", error);
+	}
+}
+
 if (extensionApi.webNavigation?.onHistoryStateUpdated?.addListener) {
 	extensionApi.webNavigation.onHistoryStateUpdated.addListener(
 		(details) => {
@@ -404,11 +428,7 @@ if (extensionApi.webNavigation?.onHistoryStateUpdated?.addListener) {
 				return;
 			}
 
-			extensionApi.tabs
-				.sendMessage(details.tabId, {
-					type: "prime-rank-filter:navigation-changed",
-				})
-				.catch(() => {});
+			void notifyNavigationChanged(details.tabId);
 		},
 		{
 			url: [{ hostContains: ".amazon." }],

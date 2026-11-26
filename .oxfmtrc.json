@@ -1,10 +1,27 @@
 {
 	"useTabs": true,
+	"sortImports": true,
+	"sortPackageJson": true,
+	"sortTailwindcss": true,
 	"ignorePatterns": [
+		".agent/**",
+		".agents/**",
+		".claude/**",
+		".codex/**",
+		".continue/**",
+		".cursor/**",
+		".gemini/**",
+		".opencode/**",
+		".pi/**",
+		".roo/**",
+		".windsurf/**",
+		"node_modules/**",
+		"dist/**",
+		"coverage/**",
+		"package-lock.json",
+		"bun.lock",
 		"amazon-brand-whitelist.js",
 		"web-ext-artifacts/**",
-		"icons/**",
-		"node_modules/**",
-		"package-lock.json"
+		"icons/**"
 	]
 }

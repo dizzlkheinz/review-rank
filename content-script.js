@@ -56,7 +56,12 @@ const PRIME_TOKEN_ATTRIBUTE_SELECTOR = PRIME_TOKEN_KEYS.flatMap((key) => [
 	`[data-a-modal*='${key}']`,
 	`input[value*='${key}']`,
 ]).join(", ");
+const PRIME_TOKEN_URL_SCORE = 100;
+const PRIME_TOKEN_ATTRIBUTE_SCORE = 60;
+const PRIME_TOKEN_INLINE_SCRIPT_SCORE = 12;
 const PRIME_TOKEN_SCRIPT_SCAN_LIMIT = 350_000;
+const MAX_SPONSORED_ANCESTOR_DEPTH = 5;
+const FILTER_DEBOUNCE_MS = 120;
 const SPONSORED_LABEL_SELECTORS = [
 	".puis-sponsored-label-text",
 	".s-sponsored-label-text",
@@ -114,11 +119,11 @@ const SPONSORED_HIDE_TARGET_SELECTOR = [
 	"div[data-asin]",
 ].join(", ");
 const SPONSORED_LINK_PATTERNS = [
-	/\/\/aax-[^/]*amazon\.[^/]+\/x\/c\//i,
-	/\/sspa\/click/i,
-	/[?&]hsa_cr_id=/i,
-	/[?&]ref_=sbx_/i,
-	/\/gp\/slredirect\//i,
+	/\/\/aax-[^/]*amazon\.[^/]+\/x\/c\//iu,
+	/\/sspa\/click/iu,
+	/[?&]hsa_cr_id=/iu,
+	/[?&]ref_=sbx_/iu,
+	/\/gp\/slredirect\//iu,
 ];
 
 const cache = { sponsored: new WeakMap() };
@@ -134,7 +139,7 @@ const STATE = {
 	bootstrapObserver: null,
 	observedContainer: null,
 	resultsObserver: null,
-	locationHref: window.location.href,
+	locationHref: globalThis.location.href,
 	primeTokenHref: "",
 	primeTokenValue: "",
 	primeTokensByHost: {},
@@ -249,7 +254,7 @@ function getSearchResultCards(root) {
 		addCard(innerCard);
 	}
 
-	return Array.from(cards);
+	return [...cards];
 }
 
 function resolveResultCardRoot(node) {
@@ -266,12 +271,12 @@ function resolveResultCardRoot(node) {
 }
 
 function getUniqueCards(cards) {
-	return Array.from(new Set(cards.filter(Boolean)));
+	return [...new Set(cards.filter(Boolean))];
 }
 
-const SEARCH_PATH_PATTERN = /\/s[/?]/;
+const SEARCH_PATH_PATTERN = /\/s[/?]/u;
 
-function isSearchPageUrl(href = window.location.href) {
+function isSearchPageUrl(href = globalThis.location.href) {
 	try {
 		const url = new URL(href);
 		return SEARCH_PATH_PATTERN.test(url.pathname + url.search.slice(0, 1));
@@ -324,7 +329,7 @@ function addAttributePrimeTokenCandidates(scoresByToken) {
 			const attributeValue = element.getAttribute(attributeName);
 
 			if (attributeValue) {
-				addScoredPrimeTokens(scoresByToken, attributeValue, 60);
+				addScoredPrimeTokens(scoresByToken, attributeValue, PRIME_TOKEN_ATTRIBUTE_SCORE);
 			}
 		}
 	}
@@ -341,7 +346,7 @@ function addInlineScriptPrimeTokenCandidates(scoresByToken) {
 		}
 
 		scannedCharacters += scriptText.length;
-		addScoredPrimeTokens(scoresByToken, scriptText, 12);
+		addScoredPrimeTokens(scoresByToken, scriptText, PRIME_TOKEN_INLINE_SCRIPT_SCORE);
 
 		if (scannedCharacters >= PRIME_TOKEN_SCRIPT_SCAN_LIMIT) {
 			return;
@@ -365,9 +370,17 @@ function getHighestScoredPrimeToken(scoresByToken) {
 
 function getPageHostname() {
 	try {
-		return new URL(window.location.href).hostname;
+		return new URL(globalThis.location.href).hostname;
 	} catch {
 		return "";
+	}
+}
+
+async function persistLearnedPrimeTokens(nextTokens) {
+	try {
+		await extensionApi.storage.local.set({ primeTokensByHost: nextTokens });
+	} catch (error) {
+		console.warn("Review Rank: failed to persist learned Prime token.", error);
 	}
 }
 
@@ -391,17 +404,17 @@ function learnPrimeToken(token) {
 	}
 
 	STATE.primeTokensByHost = nextTokens;
-	extensionApi.storage.local.set({ primeTokensByHost: nextTokens }).catch(() => {});
+	void persistLearnedPrimeTokens(nextTokens);
 }
 
 function resolvePrimeToken() {
-	if (STATE.primeTokenHref === window.location.href && STATE.primeTokenValue) {
+	if (STATE.primeTokenHref === globalThis.location.href && STATE.primeTokenValue) {
 		return STATE.primeTokenValue;
 	}
 
 	const scoresByToken = new Map();
 
-	addScoredPrimeTokens(scoresByToken, window.location.href, 100);
+	addScoredPrimeTokens(scoresByToken, globalThis.location.href, PRIME_TOKEN_URL_SCORE);
 	addAttributePrimeTokenCandidates(scoresByToken);
 
 	if (scoresByToken.size === 0) {
@@ -417,7 +430,7 @@ function resolvePrimeToken() {
 	const resolvedPrimeToken =
 		pagePrimeToken || resolvePrimeTokenForHost(getPageHostname(), STATE.primeTokensByHost);
 
-	STATE.primeTokenHref = window.location.href;
+	STATE.primeTokenHref = globalThis.location.href;
 	STATE.primeTokenValue = resolvedPrimeToken;
 
 	return resolvedPrimeToken;
@@ -448,10 +461,10 @@ function ensureCanonicalSearchUrl() {
 		return false;
 	}
 
-	const enforcePrime = STATE.settings.enforcePrime;
-	const removePrime = STATE.removePrimeAtUrl === window.location.href;
+	const { enforcePrime } = STATE.settings;
+	const removePrime = STATE.removePrimeAtUrl === globalThis.location.href;
 	STATE.removePrimeAtUrl = "";
-	const canonicalUrl = buildCanonicalSearchUrl(window.location.href, {
+	const canonicalUrl = buildCanonicalSearchUrl(globalThis.location.href, {
 		primeToken: enforcePrime ? resolvePrimeToken() : "",
 		enforcePrime,
 		removePrime,
@@ -468,7 +481,7 @@ function ensureCanonicalSearchUrl() {
 		return false;
 	}
 
-	window.location.replace(canonicalUrl.url);
+	globalThis.location.replace(canonicalUrl.url);
 	return true;
 }
 
@@ -481,7 +494,7 @@ function ensureBrandIndex() {
 		return STATE.brandIndex;
 	}
 
-	if (!STATE.brandWhitelist.length) {
+	if (STATE.brandWhitelist.length === 0) {
 		return null;
 	}
 
@@ -497,7 +510,7 @@ function getSponsoredDetectionScopes(card) {
 	const scopes = [card];
 	let currentNode = card.parentElement;
 
-	while (currentNode && scopes.length < 5) {
+	while (currentNode && scopes.length < MAX_SPONSORED_ANCESTOR_DEPTH) {
 		if (getSearchResultCards(currentNode).length > 1) {
 			break;
 		}
@@ -507,7 +520,7 @@ function getSponsoredDetectionScopes(card) {
 		// sponsored merely because the ancestor currently contains one result.
 		if (
 			!currentNode.matches(SPONSORED_STRUCTURAL_SELECTOR) &&
-			Array.from(currentNode.querySelectorAll(SPONSORED_ANY_SELECTOR)).some(
+			[...currentNode.querySelectorAll(SPONSORED_ANY_SELECTOR)].some(
 				(signal) => !card.contains(signal),
 			)
 		) {
@@ -573,8 +586,10 @@ function getSponsoredAttributeTexts(scope) {
 
 function scopeHasSponsoredText(scope) {
 	return (
-		getSponsoredAttributeTexts(scope).some(matchesSponsoredLabelText) ||
-		getTextCandidates(scope, SPONSORED_TEXT_SELECTORS).some(matchesSponsoredLabelText)
+		getSponsoredAttributeTexts(scope).some((text) => matchesSponsoredLabelText(text)) ||
+		getTextCandidates(scope, SPONSORED_TEXT_SELECTORS).some((text) =>
+			matchesSponsoredLabelText(text),
+		)
 	);
 }
 
@@ -629,6 +644,14 @@ function evaluateCard(card) {
 	};
 }
 
+function getWhitelistDatasetState(evaluation) {
+	if (!STATE.settings.useBrandWhitelist) {
+		return "off";
+	}
+
+	return evaluation.matchedBrand ? "allowed" : "blocked";
+}
+
 function applyEvaluation(card, evaluation) {
 	if (evaluation.keep) {
 		card.style.removeProperty("display");
@@ -642,11 +665,7 @@ function applyEvaluation(card, evaluation) {
 	card.dataset.primeRankHiddenReasons = evaluation.hiddenReasons.join(",");
 	card.dataset.primeRankReviewCount = String(evaluation.ratingsCount);
 	card.dataset.primeRankBrand = evaluation.matchedBrand;
-	card.dataset.primeRankWhitelist = STATE.settings.useBrandWhitelist
-		? evaluation.matchedBrand
-			? "allowed"
-			: "blocked"
-		: "off";
+	card.dataset.primeRankWhitelist = getWhitelistDatasetState(evaluation);
 	card.dataset.primeRankSponsored = evaluation.sponsored ? "sponsored" : "organic";
 }
 
@@ -718,8 +737,9 @@ function getStandaloneSponsoredBlocks(root = document.body) {
 	// Multiple signals in one ad module can resolve to nested hide targets.
 	// Keep one target per overlapping branch so the status badge counts modules,
 	// not each nested wrapper carrying a sponsored marker.
-	return Array.from(blocks).filter(
-		(block) => !Array.from(blocks).some((other) => other !== block && other.contains(block)),
+	const blockList = [...blocks];
+	return blockList.filter(
+		(block) => !blockList.some((other) => other !== block && other.contains(block)),
 	);
 }
 
@@ -797,7 +817,7 @@ function addCardToSummary(summary, card) {
 	const hiddenReasons = new Set(
 		(card.dataset.primeRankHiddenReasons || "").split(",").filter(Boolean),
 	);
-	const isVisible = card.dataset.primeRankFilter !== "hidden" && hiddenByModule === false;
+	const isVisible = card.dataset.primeRankFilter !== "hidden" && !hiddenByModule;
 
 	if (isVisible) {
 		summary.visibleCount += 1;
@@ -819,15 +839,21 @@ function addCardToSummary(summary, card) {
 	}
 }
 
+async function postBadgeCountUpdate(payload) {
+	try {
+		await extensionApi.runtime.sendMessage(payload);
+	} catch (error) {
+		console.debug?.("Review Rank: badge update skipped.", error);
+	}
+}
+
 function notifyBadgeCount() {
-	extensionApi.runtime
-		.sendMessage({
-			type: "prime-rank-filter:update-badge",
-			hiddenCount: STATE.pageStatus.hiddenCount + STATE.pageStatus.hiddenSponsoredModules,
-			enabled: STATE.settings.enabled,
-			supportedPage: STATE.pageStatus.supportedPage,
-		})
-		.catch(() => {});
+	void postBadgeCountUpdate({
+		type: "prime-rank-filter:update-badge",
+		hiddenCount: STATE.pageStatus.hiddenCount + STATE.pageStatus.hiddenSponsoredModules,
+		enabled: STATE.settings.enabled,
+		supportedPage: STATE.pageStatus.supportedPage,
+	});
 }
 
 function refreshPageSummary(container = findResultsContainer()) {
@@ -855,10 +881,10 @@ function scheduleApply(options = {}) {
 		STATE.rerunFullRefresh = true;
 	}
 
-	window.clearTimeout(STATE.applyTimerId);
-	STATE.applyTimerId = window.setTimeout(() => {
+	globalThis.clearTimeout(STATE.applyTimerId);
+	STATE.applyTimerId = globalThis.setTimeout(() => {
 		void applyFilters();
-	}, 120);
+	}, FILTER_DEBOUNCE_MS);
 }
 
 function handleObservedCardChanges(cards, container) {
@@ -866,7 +892,7 @@ function handleObservedCardChanges(cards, container) {
 		return;
 	}
 
-	if (!cards.length) {
+	if (cards.length === 0) {
 		refreshPageSummary(container);
 		return;
 	}
@@ -981,7 +1007,7 @@ function summarizeObservedMutations(mutations) {
 			continue;
 		}
 
-		sawRemoval = sawRemoval || mutation.removedNodes.length > 0;
+		sawRemoval ||= mutation.removedNodes.length > 0;
 		needsFullRefresh = collectChildListMutation(mutation, changedCards);
 
 		if (needsFullRefresh) {
@@ -1006,7 +1032,7 @@ function handleResultsMutations(mutations, container) {
 	}
 
 	if (changedCards.size > 0) {
-		handleObservedCardChanges(Array.from(changedCards), container);
+		handleObservedCardChanges([...changedCards], container);
 		return;
 	}
 
@@ -1083,14 +1109,14 @@ function ensureBootstrapObserver() {
 }
 
 function handleNavigationChange() {
-	const locationChanged = window.location.href !== STATE.locationHref;
+	const locationChanged = globalThis.location.href !== STATE.locationHref;
 	const currentContainer = findResultsContainer();
 
 	if (!locationChanged && currentContainer === STATE.observedContainer) {
 		return;
 	}
 
-	STATE.locationHref = window.location.href;
+	STATE.locationHref = globalThis.location.href;
 	cache.sponsored = new WeakMap();
 	resetPrimeTokenCache();
 	disconnectBootstrapObserver();
@@ -1103,17 +1129,15 @@ function handleNavigationChange() {
 }
 
 function observeNavigationChanges() {
-	window.addEventListener("popstate", handleNavigationChange);
-	window.addEventListener("hashchange", handleNavigationChange);
-	window.addEventListener("pageshow", handleNavigationChange);
-	window.addEventListener("load", handleNavigationChange, { once: true });
+	globalThis.addEventListener("popstate", handleNavigationChange);
+	globalThis.addEventListener("hashchange", handleNavigationChange);
+	globalThis.addEventListener("pageshow", handleNavigationChange);
+	globalThis.addEventListener("load", handleNavigationChange, { once: true });
 
 	extensionApi.runtime.onMessage.addListener((message) => {
 		if (message?.type === "prime-rank-filter:navigation-changed") {
 			queueMicrotask(handleNavigationChange);
 		}
-
-		return undefined;
 	});
 }
 
@@ -1164,7 +1188,7 @@ function applyStoredSettingsChanges(changes) {
 		STATE.settings.enabled &&
 		isFilterableResultsPage()
 	) {
-		STATE.removePrimeAtUrl = window.location.href;
+		STATE.removePrimeAtUrl = globalThis.location.href;
 	} else if (
 		("enforcePrime" in changes && STATE.settings.enforcePrime) ||
 		!STATE.settings.enabled
@@ -1197,11 +1221,10 @@ function applyStoredPrimeTokenChanges(changes) {
 function registerMessageHandlers() {
 	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 		if (message?.type !== "prime-rank-filter:get-page-status") {
-			return undefined;
+			return;
 		}
 
 		sendResponse({ ...STATE.pageStatus, enabled: STATE.settings.enabled });
-		return undefined;
 	});
 }
 
@@ -1302,6 +1325,12 @@ async function init() {
 	scheduleApply({ fullRefresh: true });
 }
 
-init().catch((error) => {
-	console.error("Review Rank content script failed to initialize.", error);
-});
+async function startContentScript() {
+	try {
+		await init();
+	} catch (error) {
+		console.error("Review Rank content script failed to initialize.", error);
+	}
+}
+
+void startContentScript();

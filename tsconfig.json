@@ -1,0 +1,14 @@
+{
+	"compilerOptions": {
+		"allowJs": true,
+		"checkJs": false,
+		"noEmit": true,
+		"target": "ES2023",
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"module": "NodeNext",
+		"moduleResolution": "NodeNext",
+		"skipLibCheck": true
+	},
+	"include": ["*.js", "*.mjs", "test/**/*.js", "test/**/*.mjs"],
+	"exclude": ["amazon-brand-whitelist.js", "node_modules", "web-ext-artifacts"]
+}
