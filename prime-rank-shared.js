@@ -34,6 +34,7 @@
 	const MAX_MINIMUM_RATINGS = 1_000_000;
 	const MAX_STAR_RATING = 5;
 	const THOUSAND_MULTIPLIER = 1000;
+	const TEN_THOUSAND_MULTIPLIER = 10_000;
 	const MILLION_MULTIPLIER = 1_000_000;
 	// Amazon does not use one Prime refinement key everywhere: amazon.ca and
 	// amazon.com expose p_85, while amazon.com.mx splits Prime into two values
@@ -63,15 +64,37 @@
 		"www.amazon.com": "p_85:2470955011",
 		"www.amazon.com.mx": "p_n_prime_domestic:217698801011|217698802011",
 	});
+	const DIACRITIC_MARK_PATTERN = /[\u0300-\u036F]/gu;
+	const INVISIBLE_CHAR_PATTERN = /[\u200B-\u200D\uFEFF\u00AD]/gu;
+	const LETTER_SEPARATOR_PATTERN = /(?<=\b\p{L})[\s._-]+(?=\p{L}\b)/gu;
 	const BRAND_PREFIX_PATTERN = /^(?:brand|marque|marca|marke|visit the|by)\s+/u;
 	const BRAND_SUFFIX_PATTERN = /\s+store$/u;
 	const COUNT_KEYWORD_PATTERN =
-		/\b(?:ratings?|reviews?|bewertung(?:en)?|rezension(?:en)?|evaluations?|avis|calificaciones?|opiniones|recensioni|recensies|avaliac(?:ao|oes)|ratings)\b/iu;
+		/\b(?:ratings?|reviews?|bewertung(?:en)?|rezension(?:en)?|evaluations?|avis|calificaciones?|opiniones|recensioni|recensies|avaliac(?:ao|oes)|degerlendirme(?:ler)?|ocen|betyg)\b|(?:件の評価|個の評価|تقييم)/iu;
+	const STAR_SCALE_PATTERN =
+		/(?:\d+(?:[.,]\d+)?\s*(?:out of|von|sur|de|su|di|van|av|z|\/)\s*5(?:\.\d+)?|5つ星のうち\s*\d+(?:[.,]\d+)?)/giu;
+	const STAR_ONLY_PATTERN =
+		/^\s*\d+(?:[.,]\d+)?\s*(?:stars?|sternen?|etoiles?|estrellas?|stelle|sterren|estrelas?|stjarnor|gwiazdek|★|☆)+\s*$/iu;
 	const RATING_NUMBER_PATTERN = /\d+(?:[.,\u202F\u00A0\s]\d+)*/gu;
 	const ABBREVIATED_COUNT_PATTERN =
-		/(?<count>\d+(?:[.,]\d+)?)\s*(?<suffix>k|m|tsd\.?|mil)(?![\p{L}])/giu;
+		/(?<count>\d+(?:[.,]\d+)?)\s*(?<suffix>k|m|tsd\.?|tys\.?|mil)(?![\p{L}])/giu;
+	const CJK_TEN_THOUSAND_COUNT_PATTERN = /(?<count>\d+(?:[.,]\d+)?)\s*万/gu;
 	const SPONSORED_TEXT_PATTERN =
-		/\b(?:sponsored|gesponsert|sponsorise|sponsorisé|patrocinad[oa]s?|sponsorizzat[oa]s?|gesponsord|sponsorowane|sponsrad|sponsret|sponsad|sponsorlu)\b/iu;
+		/\b(?:sponsored|gesponsert|sponsorise|patrocinad[oa]s?|sponsorizzat[oa]s?|gesponsord|sponsorowane|sponsrad|sponsret|sponsad|sponsorlu)\b/iu;
+	const CJK_ARABIC_SPONSORED_LITERALS = Object.freeze([
+		"スポンサー",
+		"赞助",
+		"广告",
+		"스폰서",
+		"ممول",
+		"إعلان",
+	]);
+
+	function stripDiacritics(value) {
+		return String(value ?? "")
+			.normalize("NFKD")
+			.replaceAll(DIACRITIC_MARK_PATTERN, "");
+	}
 
 	function normalizeMinimumRatings(value) {
 		const rawText = String(value ?? "").trim();
@@ -120,13 +143,19 @@
 		return normalizeBrandWhitelist(String(text ?? "").split(/\r?\n/u));
 	}
 
+	function hasBrandEntries(rawWhitelist) {
+		return (
+			Array.isArray(rawWhitelist) &&
+			rawWhitelist.some((brand) => String(brand ?? "").trim().length > 0)
+		);
+	}
+
 	function shouldRefreshBrandWhitelist(options = {}) {
 		const now = Number(options.now ?? Date.now());
 		const maxAgeMs = Number(options.maxAgeMs ?? BRAND_WHITELIST_MAX_AGE_MS);
-		const currentWhitelist = normalizeBrandWhitelist(options.brandWhitelist);
 		const fetchedAt = Number(options.brandWhitelistFetchedAt || 0);
 
-		if (currentWhitelist.length === 0) {
+		if (!hasBrandEntries(options.brandWhitelist)) {
 			return true;
 		}
 
@@ -134,9 +163,7 @@
 	}
 
 	function normalizeBrandText(value) {
-		return String(value ?? "")
-			.normalize("NFKD")
-			.replaceAll(/[\u0300-\u036F]/gu, "")
+		return stripDiacritics(value)
 			.replaceAll("&", " and ")
 			.replaceAll(/['‘’ʼ]/gu, "")
 			.replaceAll(/[^\p{L}\p{N}]+/gu, " ")
@@ -205,12 +232,7 @@
 	}
 
 	function matchesBrandCandidate(candidate, brand) {
-		return (
-			candidate === brand.normalized ||
-			candidate.startsWith(`${brand.normalized} `) ||
-			candidate.startsWith(`${brand.normalized}-`) ||
-			candidate.startsWith(`${brand.normalized}:`)
-		);
+		return candidate === brand.normalized || candidate.startsWith(`${brand.normalized} `);
 	}
 
 	function getBrandBucket(normalizedText, brandIndex) {
@@ -320,6 +342,30 @@
 		return valuesAboveStars.length > 0 ? Math.max(...valuesAboveStars) : 0;
 	}
 
+	function parseAbbreviatedCounts(text) {
+		const counts = [];
+
+		for (const match of text.matchAll(ABBREVIATED_COUNT_PATTERN)) {
+			const suffix = match.groups.suffix.toLowerCase();
+			const multiplier = suffix === "m" ? MILLION_MULTIPLIER : THOUSAND_MULTIPLIER;
+			const numericValue = Number(match.groups.count.replace(",", "."));
+
+			if (Number.isFinite(numericValue)) {
+				counts.push(Math.round(numericValue * multiplier));
+			}
+		}
+
+		for (const match of text.matchAll(CJK_TEN_THOUSAND_COUNT_PATTERN)) {
+			const numericValue = Number(match.groups.count.replace(",", "."));
+
+			if (Number.isFinite(numericValue)) {
+				counts.push(Math.round(numericValue * TEN_THOUSAND_MULTIPLIER));
+			}
+		}
+
+		return counts;
+	}
+
 	function parseRatingsCountText(text) {
 		const rawText = String(text ?? "").trim();
 
@@ -327,18 +373,25 @@
 			return 0;
 		}
 
-		const abbreviatedCounts = [...rawText.matchAll(ABBREVIATED_COUNT_PATTERN)].map((match) => {
-			const suffix = match.groups.suffix.toLowerCase();
-			const multiplier = suffix === "m" ? MILLION_MULTIPLIER : THOUSAND_MULTIPLIER;
-			const numericValue = Number(match.groups.count.replace(",", "."));
-			return Number.isFinite(numericValue) ? Math.round(numericValue * multiplier) : 0;
-		});
+		const normalizedText = stripDiacritics(rawText);
+
+		if (STAR_ONLY_PATTERN.test(normalizedText)) {
+			return 0;
+		}
+
+		const countText = normalizedText.replaceAll(STAR_SCALE_PATTERN, " ").trim();
+
+		if (!countText) {
+			return 0;
+		}
+
+		const abbreviatedCounts = parseAbbreviatedCounts(countText);
 
 		if (abbreviatedCounts.length > 0) {
 			return Math.max(...abbreviatedCounts);
 		}
 
-		const parsedNumbers = parseRatingNumbers(rawText);
+		const parsedNumbers = parseRatingNumbers(countText);
 
 		if (parsedNumbers.length === 0) {
 			return 0;
@@ -350,7 +403,7 @@
 			return 0;
 		}
 
-		return selectRatingsCount(rawText, integerValues, parsedNumbers);
+		return selectRatingsCount(countText, integerValues, parsedNumbers);
 	}
 
 	function parseRatingsCountFromTexts(textCandidates) {
@@ -506,60 +559,28 @@
 	}
 
 	function matchesSponsoredLabelText(text) {
-		let rawText = String(text ?? "").trim();
+		const rawText = String(text ?? "")
+			.trim()
+			.replaceAll(INVISIBLE_CHAR_PATTERN, "");
 
 		if (!rawText) {
 			return false;
 		}
 
-		// Remove zero-width spaces, soft hyphens, and other control/non-printing chars
-		rawText = rawText.replaceAll(/[\u200B-\u200D\uFEFF\u00AD]/gu, "");
-
-		if (
-			SPONSORED_TEXT_PATTERN.test(rawText) ||
-			rawText.includes("スポンサー") ||
-			rawText.includes("赞助") ||
-			rawText.includes("广告") ||
-			rawText.includes("스폰서") ||
-			rawText.includes("ممول") ||
-			rawText.includes("إعلان")
-		) {
+		if (CJK_ARABIC_SPONSORED_LITERALS.some((literal) => rawText.includes(literal))) {
 			return true;
 		}
 
-		// Clean for fuzzy spacing/obfuscation (e.g. "S p o n s o r e d")
-		const cleaned = rawText
-			.toLowerCase()
-			.normalize("NFKD")
-			.replaceAll(/[\u0300-\u036F]/gu, "")
-			.replaceAll(
-				/[^a-z0-9\u00C0-\u00FF\u0100-\u017F\u0400-\u04FF\u0600-\u06FF\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/gu,
-				"",
-			);
+		const normalized = stripDiacritics(rawText);
 
-		const sponsoredFuzzyKeywords = [
-			"sponsored",
-			"gesponsert",
-			"sponsorise",
-			"patrocinado",
-			"patrocinada",
-			"sponsorizzato",
-			"sponsorizzata",
-			"gesponsord",
-			"sponsorowane",
-			"sponsrad",
-			"sponsret",
-			"sponsad",
-			"sponsorlu",
-		];
-
-		for (const kw of sponsoredFuzzyKeywords) {
-			if (cleaned.includes(kw)) {
-				return true;
-			}
+		if (SPONSORED_TEXT_PATTERN.test(normalized)) {
+			return true;
 		}
 
-		return false;
+		// Collapse separators between standalone single letters (e.g. "S p o n s o r e d")
+		// without stripping word boundaries from words like "Unsponsored".
+		const collapsed = normalized.replaceAll(LETTER_SEPARATOR_PATTERN, "");
+		return SPONSORED_TEXT_PATTERN.test(collapsed);
 	}
 
 	return {

@@ -552,3 +552,26 @@ test("returns 0 for empty candidates array", () => {
 test("returns 0 for candidates with empty strings", () => {
 	assert.equal(shared.parseRatingsCountFromTexts(["", ""]), 0);
 });
+
+test("combined star-scale strings with 1-4 reviews do not return 5", () => {
+	assert.equal(shared.parseRatingsCountFromTexts(["4.5 out of 5 stars, 3 ratings"]), 3);
+	assert.equal(shared.parseRatingsCountFromTexts(["5 out of 5 stars, 2 ratings"]), 2);
+	assert.equal(shared.parseRatingsCountFromTexts(["4,8 sur 5 étoiles, 4 évaluations"]), 4);
+	assert.equal(shared.parseRatingsCountFromTexts(["4,9 de 5 estrelas, 3 avaliações"]), 3);
+});
+
+test("star-only strings without a review count return 0", () => {
+	assert.equal(shared.parseRatingsCountFromTexts(["5 stars"]), 0);
+	assert.equal(shared.parseRatingsCountFromTexts(["5 Sternen"]), 0);
+});
+
+test("abbreviated counts handle Japanese 10k and Polish thousands", () => {
+	assert.equal(shared.parseRatingsCountFromTexts(["1.2万件の評価"]), 12_000);
+	assert.equal(shared.parseRatingsCountFromTexts(["1,2 tys. ocen"]), 1200);
+});
+
+test("sponsored label matcher rejects Unsponsored while catching spaced obfuscation", () => {
+	assert.equal(shared.matchesSponsoredLabelText("Unsponsored"), false);
+	assert.equal(shared.matchesSponsoredLabelText("Unsponsored: A Memoir"), false);
+	assert.equal(shared.matchesSponsoredLabelText("Ad: S p o n s o r e d"), true);
+});

@@ -69,6 +69,7 @@ const SPONSORED_LABEL_SELECTORS = [
 	".s-label-popover",
 	".s-label-popover-hover",
 ];
+const SPONSORED_LABEL_SELECTOR = SPONSORED_LABEL_SELECTORS.join(", ");
 const SPONSORED_DATA_SELECTORS = ["[data-ad-feedback]", "[data-ad-details]"];
 const SPONSORED_STRUCTURAL_SELECTOR = [
 	"[data-component-type='sp-sponsored-result']",
@@ -95,9 +96,21 @@ const SPONSORED_LINK_SELECTOR = [
 	"a[href*='/sspa/click']",
 	"a[href*='/gp/slredirect/']",
 ].join(", ");
+const SPONSORED_MEDIA_PREFIXES = [
+	"Sponsored Ad",
+	"Gesponserte Anzeige",
+	"Annonce sponsorisée",
+	"Anuncio patrocinado",
+	"Annuncio sponsorizzato",
+	"Anúncio patrocinado",
+	"スポンサー広告",
+	"Gesponsorde advertentie",
+];
 const SPONSORED_MEDIA_SELECTOR = [
-	"img[alt^='Sponsored Ad']",
-	"[aria-label^='Sponsored Ad']",
+	...SPONSORED_MEDIA_PREFIXES.flatMap((prefix) => [
+		`img[alt^='${prefix}']`,
+		`[aria-label^='${prefix}']`,
+	]),
 	"[aria-label*='Sponsored ad']",
 ].join(", ");
 const SPONSORED_ANY_SELECTOR = [
@@ -131,11 +144,14 @@ const cache = { sponsored: new WeakMap() };
 const STATE = {
 	settings: { ...DEFAULT_SETTINGS },
 	brandWhitelist: normalizeBrandWhitelist(DEFAULT_STORAGE_STATE.brandWhitelist),
+	brandWhitelistLoaded: false,
 	brandIndex: null,
 	applyTimerId: 0,
 	isApplying: false,
 	rerunRequested: false,
 	rerunFullRefresh: false,
+	pendingCards: new Set(),
+	pendingRemovalCheck: false,
 	bootstrapObserver: null,
 	observedContainer: null,
 	resultsObserver: null,
@@ -146,6 +162,10 @@ const STATE = {
 	removePrimeAtUrl: "",
 	pageStatus: createDefaultPageStatus(),
 };
+
+function isElement(node) {
+	return Boolean(node && node.nodeType === 1 && typeof node.matches === "function");
+}
 
 function createDefaultPageStatus() {
 	return {
@@ -178,6 +198,32 @@ function updatePageStatus(partialStatus) {
 	};
 }
 
+function getElementTextCandidate(node) {
+	return (
+		node.getAttribute("aria-label") ||
+		node.getAttribute("data-ad-feedback") ||
+		node.textContent ||
+		""
+	).trim();
+}
+
+function collectSelectorTextCandidates(root, selector, seen) {
+	const values = [];
+
+	for (const node of root.querySelectorAll(selector)) {
+		const text = getElementTextCandidate(node);
+
+		if (!text || seen.has(text)) {
+			continue;
+		}
+
+		seen.add(text);
+		values.push(text);
+	}
+
+	return values;
+}
+
 function getTextCandidates(root, selectors) {
 	const seen = new Set();
 	const values = [];
@@ -188,30 +234,14 @@ function getTextCandidates(root, selectors) {
 			continue;
 		}
 
-		const nodes = root.querySelectorAll(selector);
-
-		for (const node of nodes) {
-			const text = (
-				node.getAttribute("aria-label") ||
-				node.getAttribute("data-ad-feedback") ||
-				node.textContent ||
-				""
-			).trim();
-
-			if (!text || seen.has(text)) {
-				continue;
-			}
-
-			seen.add(text);
-			values.push(text);
-		}
+		values.push(...collectSelectorTextCandidates(root, selector, seen));
 	}
 
 	return values;
 }
 
 function matchesSelectorOrDescendant(root, selector) {
-	if (!Object.prototype.isPrototypeOf.call(Element.prototype, root)) {
+	if (!isElement(root)) {
 		return false;
 	}
 
@@ -258,7 +288,7 @@ function getSearchResultCards(root) {
 }
 
 function resolveResultCardRoot(node) {
-	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
+	if (!isElement(node)) {
 		return null;
 	}
 
@@ -285,12 +315,13 @@ function isSearchPageUrl(href = globalThis.location.href) {
 	}
 }
 
-function isFilterableResultsPage(container = findResultsContainer()) {
-	if (!isSearchPageUrl()) {
+function isFilterableResultsPage(container = findResultsContainer(), cards = null) {
+	if (!isSearchPageUrl() || !container) {
 		return false;
 	}
 
-	return Boolean(container && getSearchResultCards(container).length > 0);
+	const resolvedCards = cards ?? getSearchResultCards(container);
+	return resolvedCards.length > 0;
 }
 
 function disconnectResultsObserver() {
@@ -444,26 +475,45 @@ function getPrimeStatus(enforcePrime, canonicalUrl) {
 	return canonicalUrl.missingPrimeToken ? "missing-token" : "enforced";
 }
 
-function ensureCanonicalSearchUrl() {
-	if (!isFilterableResultsPage()) {
+function handleNonFilterableCanonicalUrl(removePrime) {
+	if (removePrime && isSearchPageUrl()) {
 		STATE.removePrimeAtUrl = "";
-		updatePageStatus({
-			supportedPage: false,
-			primeStatus: "not-search-page",
-			sortStatus: "not-search-page",
-			totalCount: 0,
-			visibleCount: 0,
-			hiddenCount: 0,
-			hiddenByRatings: 0,
-			hiddenByBrand: 0,
-			hiddenBySponsored: 0,
+		const canonicalUrl = buildCanonicalSearchUrl(globalThis.location.href, {
+			primeToken: "",
+			enforcePrime: false,
+			removePrime: true,
 		});
-		return false;
+
+		if (canonicalUrl.changed) {
+			globalThis.location.replace(canonicalUrl.url);
+			return true;
+		}
 	}
 
-	const { enforcePrime } = STATE.settings;
-	const removePrime = STATE.removePrimeAtUrl === globalThis.location.href;
 	STATE.removePrimeAtUrl = "";
+	updatePageStatus({
+		supportedPage: false,
+		primeStatus: "not-search-page",
+		sortStatus: "not-search-page",
+		totalCount: 0,
+		visibleCount: 0,
+		hiddenCount: 0,
+		hiddenByRatings: 0,
+		hiddenByBrand: 0,
+		hiddenBySponsored: 0,
+	});
+	return false;
+}
+
+function ensureCanonicalSearchUrl(container = findResultsContainer(), cards = null) {
+	const removePrime = STATE.removePrimeAtUrl === globalThis.location.href;
+
+	if (!isFilterableResultsPage(container, cards)) {
+		return handleNonFilterableCanonicalUrl(removePrime);
+	}
+
+	STATE.removePrimeAtUrl = "";
+	const { enforcePrime } = STATE.settings;
 	const canonicalUrl = buildCanonicalSearchUrl(globalThis.location.href, {
 		primeToken: enforcePrime ? resolvePrimeToken() : "",
 		enforcePrime,
@@ -503,35 +553,33 @@ function ensureBrandIndex() {
 }
 
 function parseRatingsCount(card) {
-	return parseRatingsCountFromTexts(getTextCandidates(card, RATING_TEXT_SELECTORS));
-}
+	const seen = new Set();
 
-function getSponsoredDetectionScopes(card) {
-	const scopes = [card];
-	let currentNode = card.parentElement;
+	for (const selector of RATING_TEXT_SELECTORS) {
+		const candidates = collectSelectorTextCandidates(card, selector, seen);
+		const ratingsCount = parseRatingsCountFromTexts(candidates);
 
-	while (currentNode && scopes.length < MAX_SPONSORED_ANCESTOR_DEPTH) {
-		if (getSearchResultCards(currentNode).length > 1) {
-			break;
+		if (ratingsCount > 0) {
+			return ratingsCount;
 		}
-
-		// A page can contain a single result card alongside a sponsored banner.
-		// Do not let a signal belonging to that sibling make the product appear
-		// sponsored merely because the ancestor currently contains one result.
-		if (
-			!currentNode.matches(SPONSORED_STRUCTURAL_SELECTOR) &&
-			[...currentNode.querySelectorAll(SPONSORED_ANY_SELECTOR)].some(
-				(signal) => !card.contains(signal),
-			)
-		) {
-			break;
-		}
-
-		scopes.push(currentNode);
-		currentNode = currentNode.parentElement;
 	}
 
-	return scopes;
+	return 0;
+}
+
+function findMatchedBrand(card, brandIndex) {
+	const seen = new Set();
+
+	for (const selector of BRAND_TEXT_SELECTORS) {
+		const candidates = collectSelectorTextCandidates(card, selector, seen);
+		const matchedBrand = matchWhitelistedBrand(candidates, brandIndex);
+
+		if (matchedBrand) {
+			return matchedBrand;
+		}
+	}
+
+	return "";
 }
 
 function scopeContainsSponsoredLink(scope) {
@@ -603,11 +651,59 @@ function scopeLooksSponsored(scope) {
 	);
 }
 
-function isSponsoredCardUncached(card) {
-	for (const scope of getSponsoredDetectionScopes(card)) {
-		if (scopeLooksSponsored(scope)) {
+function ancestorOwnAttributesLookSponsored(ancestor) {
+	if (
+		ancestor.matches?.(SPONSORED_STRUCTURAL_SELECTOR) ||
+		ancestor.matches?.(SPONSORED_SIGNAL_SELECTOR) ||
+		ancestor.matches?.(SPONSORED_MEDIA_SELECTOR) ||
+		ancestor.matches?.(SPONSORED_LINK_SELECTOR)
+	) {
+		return true;
+	}
+
+	return getSponsoredAttributeTexts(ancestor).some((text) => matchesSponsoredLabelText(text));
+}
+
+function hasSiblingSponsoredSignalOutsideCard(ancestor, card) {
+	for (const signal of ancestor.querySelectorAll(SPONSORED_ANY_SELECTOR)) {
+		if (!card.contains(signal)) {
 			return true;
 		}
+	}
+
+	return false;
+}
+
+function isSponsoredCardUncached(card) {
+	if (scopeLooksSponsored(card)) {
+		return true;
+	}
+
+	let depth = 1;
+	let currentNode = card.parentElement;
+
+	while (currentNode && depth < MAX_SPONSORED_ANCESTOR_DEPTH) {
+		if (
+			currentNode === STATE.observedContainer ||
+			currentNode.matches?.(RESULTS_CONTAINER_SELECTOR) ||
+			getSearchResultCards(currentNode).length > 1
+		) {
+			break;
+		}
+
+		if (ancestorOwnAttributesLookSponsored(currentNode)) {
+			return true;
+		}
+
+		// A page can contain a single result card alongside a sponsored banner.
+		// Do not let a signal belonging to that sibling make the product appear
+		// sponsored merely because the ancestor currently contains one result.
+		if (hasSiblingSponsoredSignalOutsideCard(currentNode, card)) {
+			break;
+		}
+
+		currentNode = currentNode.parentElement;
+		depth += 1;
 	}
 
 	return false;
@@ -618,9 +714,7 @@ function evaluateCard(card) {
 	const sponsored = STATE.settings.hideSponsoredResults ? isSponsoredCard(card) : false;
 	const brandIndex = ensureBrandIndex();
 	const matchedBrand =
-		STATE.settings.useBrandWhitelist && brandIndex
-			? matchWhitelistedBrand(getTextCandidates(card, BRAND_TEXT_SELECTORS), brandIndex)
-			: "";
+		STATE.settings.useBrandWhitelist && brandIndex ? findMatchedBrand(card, brandIndex) : "";
 	const hiddenReasons = [];
 
 	if (STATE.settings.hideSponsoredResults && sponsored) {
@@ -653,20 +747,38 @@ function getWhitelistDatasetState(evaluation) {
 }
 
 function applyEvaluation(card, evaluation) {
-	if (evaluation.keep) {
-		card.style.removeProperty("display");
-		card.removeAttribute("aria-hidden");
-	} else {
-		card.style.setProperty("display", "none", "important");
-		card.setAttribute("aria-hidden", "true");
+	const nextFilter = evaluation.keep ? "visible" : "hidden";
+	const nextReasons = evaluation.hiddenReasons.join(",");
+	const nextReviewCount = String(evaluation.ratingsCount);
+	const nextWhitelistState = getWhitelistDatasetState(evaluation);
+	const nextSponsoredState = evaluation.sponsored ? "sponsored" : "organic";
+
+	if (card.dataset.primeRankFilter !== nextFilter) {
+		if (evaluation.keep) {
+			card.style.removeProperty("display");
+			card.removeAttribute("aria-hidden");
+		} else {
+			card.style.setProperty("display", "none", "important");
+			card.setAttribute("aria-hidden", "true");
+		}
+		card.dataset.primeRankFilter = nextFilter;
 	}
 
-	card.dataset.primeRankFilter = evaluation.keep ? "visible" : "hidden";
-	card.dataset.primeRankHiddenReasons = evaluation.hiddenReasons.join(",");
-	card.dataset.primeRankReviewCount = String(evaluation.ratingsCount);
-	card.dataset.primeRankBrand = evaluation.matchedBrand;
-	card.dataset.primeRankWhitelist = getWhitelistDatasetState(evaluation);
-	card.dataset.primeRankSponsored = evaluation.sponsored ? "sponsored" : "organic";
+	if (card.dataset.primeRankHiddenReasons !== nextReasons) {
+		card.dataset.primeRankHiddenReasons = nextReasons;
+	}
+	if (card.dataset.primeRankReviewCount !== nextReviewCount) {
+		card.dataset.primeRankReviewCount = nextReviewCount;
+	}
+	if (card.dataset.primeRankBrand !== evaluation.matchedBrand) {
+		card.dataset.primeRankBrand = evaluation.matchedBrand;
+	}
+	if (card.dataset.primeRankWhitelist !== nextWhitelistState) {
+		card.dataset.primeRankWhitelist = nextWhitelistState;
+	}
+	if (card.dataset.primeRankSponsored !== nextSponsoredState) {
+		card.dataset.primeRankSponsored = nextSponsoredState;
+	}
 }
 
 function applyProductFiltersToCards(cards) {
@@ -696,7 +808,7 @@ function clearSponsoredModuleState() {
 }
 
 function resolveSponsoredHideTarget(signalNode) {
-	if (!Object.prototype.isPrototypeOf.call(Element.prototype, signalNode)) {
+	if (!isElement(signalNode)) {
 		return null;
 	}
 
@@ -716,10 +828,7 @@ function resolveSponsoredHideTarget(signalNode) {
 }
 
 function getStandaloneSponsoredBlocks(root = document.body) {
-	if (
-		!Object.prototype.isPrototypeOf.call(Element.prototype, root) ||
-		!STATE.settings.hideSponsoredResults
-	) {
+	if (!isElement(root) || !STATE.settings.hideSponsoredResults) {
 		return [];
 	}
 
@@ -767,18 +876,20 @@ function applyStandaloneSponsoredBlocks(root = document.body) {
 }
 
 function resetProductFilters() {
-	for (const card of getSearchResultCards(findResultsContainer() || document.body)) {
+	const container = findResultsContainer();
+	const cards = getSearchResultCards(container || document.body);
+
+	for (const card of cards) {
 		clearCardState(card);
 	}
 
 	clearSponsoredModuleState();
 
-	const container = findResultsContainer();
 	const whitelistCount = STATE.brandWhitelist.length;
 
 	updatePageStatus({
 		enabled: false,
-		supportedPage: isFilterableResultsPage(container),
+		supportedPage: isFilterableResultsPage(container, cards),
 		minimumRatings: STATE.settings.minimumRatings,
 		useBrandWhitelist: STATE.settings.useBrandWhitelist,
 		hideSponsoredResults: STATE.settings.hideSponsoredResults,
@@ -786,16 +897,16 @@ function resetProductFilters() {
 		whitelistCount,
 		primeStatus: "disabled",
 		sortStatus: "disabled",
-		...summarizeResults(container),
+		...summarizeResults(container, cards),
 	});
 
 	notifyBadgeCount();
 }
 
-function summarizeResults(container = findResultsContainer()) {
-	const cards = getSearchResultCards(container);
+function summarizeResults(container = findResultsContainer(), cards = null) {
+	const resolvedCards = cards ?? getSearchResultCards(container);
 	const summary = {
-		totalCount: cards.length,
+		totalCount: resolvedCards.length,
 		visibleCount: 0,
 		hiddenCount: 0,
 		hiddenByRatings: 0,
@@ -805,7 +916,7 @@ function summarizeResults(container = findResultsContainer()) {
 			.length,
 	};
 
-	for (const card of cards) {
+	for (const card of resolvedCards) {
 		addCardToSummary(summary, card);
 	}
 
@@ -856,19 +967,19 @@ function notifyBadgeCount() {
 	});
 }
 
-function refreshPageSummary(container = findResultsContainer()) {
+function refreshPageSummary(container = findResultsContainer(), cards = null) {
 	const whitelistCount = STATE.brandWhitelist.length;
 
 	updatePageStatus({
 		enabled: STATE.settings.enabled,
-		supportedPage: isFilterableResultsPage(container),
+		supportedPage: isFilterableResultsPage(container, cards),
 		minimumRatings: STATE.settings.minimumRatings,
 		enforcePrime: STATE.settings.enforcePrime,
 		useBrandWhitelist: STATE.settings.useBrandWhitelist,
 		hideSponsoredResults: STATE.settings.hideSponsoredResults,
 		whitelistAvailable: whitelistCount > 0,
 		whitelistCount,
-		...summarizeResults(container),
+		...summarizeResults(container, cards),
 	});
 
 	notifyBadgeCount();
@@ -887,29 +998,9 @@ function scheduleApply(options = {}) {
 	}, FILTER_DEBOUNCE_MS);
 }
 
-function handleObservedCardChanges(cards, container) {
-	if (ensureCanonicalSearchUrl()) {
-		return;
-	}
-
-	if (cards.length === 0) {
-		refreshPageSummary(container);
-		return;
-	}
-
-	if (STATE.isApplying) {
-		scheduleApply({ fullRefresh: true });
-		return;
-	}
-
-	applyProductFiltersToCards(cards);
-	applyStandaloneSponsoredBlocks(document.body);
-	refreshPageSummary(container);
-}
-
 function mutationAddsStandaloneSponsoredModule(mutation) {
 	for (const node of mutation.addedNodes) {
-		if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
+		if (!isElement(node)) {
 			continue;
 		}
 
@@ -923,10 +1014,7 @@ function mutationAddsStandaloneSponsoredModule(mutation) {
 
 function mutationAddsResultsContainer(mutation) {
 	for (const node of mutation.addedNodes) {
-		if (
-			Object.prototype.isPrototypeOf.call(Element.prototype, node) &&
-			matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)
-		) {
+		if (isElement(node) && matchesSelectorOrDescendant(node, RESULTS_CONTAINER_SELECTOR)) {
 			return true;
 		}
 	}
@@ -935,22 +1023,23 @@ function mutationAddsResultsContainer(mutation) {
 }
 
 function rememberChangedCard(node, changedCards) {
-	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
-		return;
+	if (!isElement(node)) {
+		return null;
 	}
 
 	const owningCard = resolveResultCardRoot(node);
 
 	if (!owningCard) {
-		return;
+		return null;
 	}
 
 	cache.sponsored.delete(owningCard);
 	changedCards.add(owningCard);
+	return owningCard;
 }
 
 function rememberCardsInNode(node, changedCards) {
-	if (!Object.prototype.isPrototypeOf.call(Element.prototype, node)) {
+	if (!isElement(node)) {
 		return;
 	}
 
@@ -964,7 +1053,7 @@ function getMutationElementTarget(mutation) {
 	const target =
 		mutation.type === "characterData" ? mutation.target.parentElement : mutation.target;
 
-	return Object.prototype.isPrototypeOf.call(Element.prototype, target) ? target : null;
+	return isElement(target) ? target : null;
 }
 
 function collectChildListMutation(mutation, changedCards) {
@@ -981,7 +1070,34 @@ function collectChildListMutation(mutation, changedCards) {
 	return false;
 }
 
-function summarizeObservedMutations(mutations) {
+function isStandaloneSponsoredTarget(target) {
+	return Boolean(
+		target?.matches(SPONSORED_ANY_SELECTOR) ||
+		target?.closest(SPONSORED_ANY_SELECTOR) ||
+		target?.closest("[data-prime-rank-sponsored-module='hidden']"),
+	);
+}
+
+function isIrrelevantAttributeOrTextMutation(mutation, target, owningCard, container) {
+	if (owningCard) {
+		return false;
+	}
+
+	if (mutation.type === "characterData") {
+		return !isStandaloneSponsoredTarget(target);
+	}
+
+	if (mutation.attributeName === "class" && !container?.contains(target)) {
+		return (
+			!target?.matches(SPONSORED_LABEL_SELECTOR) &&
+			!target?.closest("[data-prime-rank-sponsored-module='hidden']")
+		);
+	}
+
+	return false;
+}
+
+function summarizeObservedMutations(mutations, container) {
 	const changedCards = new Set();
 	let needsFullRefresh = false;
 	let sawRemoval = false;
@@ -989,14 +1105,13 @@ function summarizeObservedMutations(mutations) {
 	for (const mutation of mutations) {
 		if (mutation.type === "attributes" || mutation.type === "characterData") {
 			const target = getMutationElementTarget(mutation);
-			rememberChangedCard(target, changedCards);
+			const owningCard = rememberChangedCard(target, changedCards);
 
-			if (
-				!target?.closest(RESULT_CARD_SELECTOR) &&
-				(target?.matches(SPONSORED_ANY_SELECTOR) ||
-					target?.closest(SPONSORED_ANY_SELECTOR) ||
-					target?.closest("[data-prime-rank-sponsored-module='hidden']"))
-			) {
+			if (isIrrelevantAttributeOrTextMutation(mutation, target, owningCard, container)) {
+				continue;
+			}
+
+			if (!owningCard && isStandaloneSponsoredTarget(target)) {
 				needsFullRefresh = true;
 				break;
 			}
@@ -1024,7 +1139,10 @@ function handleResultsMutations(mutations, container) {
 		return;
 	}
 
-	const { changedCards, needsFullRefresh, sawRemoval } = summarizeObservedMutations(mutations);
+	const { changedCards, needsFullRefresh, sawRemoval } = summarizeObservedMutations(
+		mutations,
+		container,
+	);
 
 	if (needsFullRefresh) {
 		scheduleApply({ fullRefresh: true });
@@ -1032,13 +1150,16 @@ function handleResultsMutations(mutations, container) {
 	}
 
 	if (changedCards.size > 0) {
-		handleObservedCardChanges([...changedCards], container);
+		for (const card of changedCards) {
+			STATE.pendingCards.add(card);
+		}
+		scheduleApply();
 		return;
 	}
 
 	if (sawRemoval) {
-		applyStandaloneSponsoredBlocks(document.body);
-		refreshPageSummary(container);
+		STATE.pendingRemovalCheck = true;
+		scheduleApply();
 	}
 }
 
@@ -1085,11 +1206,7 @@ function ensureResultsObserver(container) {
 function ensureBootstrapObserver() {
 	const root = document.body || document.documentElement;
 
-	if (
-		STATE.bootstrapObserver ||
-		!Object.prototype.isPrototypeOf.call(Element.prototype, root) ||
-		!isSearchPageUrl()
-	) {
+	if (STATE.bootstrapObserver || !isElement(root) || !isSearchPageUrl()) {
 		return;
 	}
 
@@ -1133,12 +1250,6 @@ function observeNavigationChanges() {
 	globalThis.addEventListener("hashchange", handleNavigationChange);
 	globalThis.addEventListener("pageshow", handleNavigationChange);
 	globalThis.addEventListener("load", handleNavigationChange, { once: true });
-
-	extensionApi.runtime.onMessage.addListener((message) => {
-		if (message?.type === "prime-rank-filter:navigation-changed") {
-			queueMicrotask(handleNavigationChange);
-		}
-	});
 }
 
 function observeSettingsChanges() {
@@ -1186,7 +1297,7 @@ function applyStoredSettingsChanges(changes) {
 		wasEnforcingPrime &&
 		!STATE.settings.enforcePrime &&
 		STATE.settings.enabled &&
-		isFilterableResultsPage()
+		isSearchPageUrl()
 	) {
 		STATE.removePrimeAtUrl = globalThis.location.href;
 	} else if (
@@ -1204,6 +1315,7 @@ function applyStoredWhitelistChanges(changes) {
 	}
 
 	STATE.brandWhitelist = normalizeBrandWhitelist(changes.brandWhitelist.newValue);
+	STATE.brandWhitelistLoaded = true;
 	STATE.brandIndex = null;
 	return true;
 }
@@ -1220,21 +1332,29 @@ function applyStoredPrimeTokenChanges(changes) {
 
 function registerMessageHandlers() {
 	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-		if (message?.type !== "prime-rank-filter:get-page-status") {
+		if (message?.type === "prime-rank-filter:navigation-changed") {
+			queueMicrotask(handleNavigationChange);
 			return;
 		}
 
-		sendResponse({ ...STATE.pageStatus, enabled: STATE.settings.enabled });
+		if (message?.type === "prime-rank-filter:get-page-status") {
+			sendResponse({ ...STATE.pageStatus, enabled: STATE.settings.enabled });
+		}
 	});
 }
 
 function disableProductFiltering() {
+	STATE.pendingCards.clear();
+	STATE.pendingRemovalCheck = false;
 	disconnectBootstrapObserver();
 	resetProductFilters();
 	disconnectResultsObserver();
 }
 
 function handleMissingResultsContainer() {
+	STATE.pendingCards.clear();
+	STATE.pendingRemovalCheck = false;
+
 	if (isSearchPageUrl()) {
 		ensureBootstrapObserver();
 	} else {
@@ -1249,19 +1369,35 @@ function handleMissingResultsContainer() {
 	disconnectResultsObserver();
 }
 
-function applyResultsContainerFilters(container, shouldRunFullRefresh) {
+function drainPendingCards() {
+	const cards = [...STATE.pendingCards].filter((card) => card.isConnected);
+	STATE.pendingCards.clear();
+	return cards;
+}
+
+function applyResultsContainerFilters(container, cards, shouldRunFullRefresh) {
 	ensureResultsObserver(container);
 
-	if (shouldRunFullRefresh || !STATE.pageStatus.lastUpdatedAt) {
-		applyProductFiltersToCards(getSearchResultCards(container));
+	const runFullPass = shouldRunFullRefresh || !STATE.pageStatus.lastUpdatedAt;
+	const dirtyCards = drainPendingCards();
+	const checkStandaloneRemoval = STATE.pendingRemovalCheck;
+	STATE.pendingRemovalCheck = false;
+
+	if (runFullPass) {
+		applyProductFiltersToCards(cards);
+	} else if (dirtyCards.length > 0) {
+		applyProductFiltersToCards(dirtyCards);
 	}
 
 	if (!STATE.settings.hideSponsoredResults) {
 		clearSponsoredModuleState();
 	}
 
-	applyStandaloneSponsoredBlocks(document.body);
-	refreshPageSummary(container);
+	if (runFullPass || dirtyCards.length > 0 || checkStandaloneRemoval) {
+		applyStandaloneSponsoredBlocks(document.body);
+	}
+
+	refreshPageSummary(container, cards);
 }
 
 function finishApplyFilters() {
@@ -1271,6 +1407,24 @@ function finishApplyFilters() {
 		STATE.rerunRequested = false;
 		scheduleApply({ fullRefresh: STATE.rerunFullRefresh });
 	}
+}
+
+async function ensureWhitelistLoaded() {
+	if (
+		!STATE.settings.enabled ||
+		!STATE.settings.useBrandWhitelist ||
+		STATE.brandWhitelistLoaded ||
+		!isSearchPageUrl()
+	) {
+		return;
+	}
+
+	const stored = await extensionApi.storage.local.get({
+		brandWhitelist: DEFAULT_STORAGE_STATE.brandWhitelist,
+	});
+	STATE.brandWhitelist = normalizeBrandWhitelist(stored.brandWhitelist);
+	STATE.brandWhitelistLoaded = true;
+	STATE.brandIndex = null;
 }
 
 async function applyFilters() {
@@ -1284,25 +1438,26 @@ async function applyFilters() {
 	STATE.rerunFullRefresh = false;
 
 	try {
+		await ensureWhitelistLoaded();
+
 		if (!STATE.settings.enabled) {
 			disableProductFiltering();
 			return;
 		}
 
-		const redirected = ensureCanonicalSearchUrl();
+		const container = findResultsContainer();
+		const cards = container ? getSearchResultCards(container) : [];
 
-		if (redirected) {
+		if (ensureCanonicalSearchUrl(container, cards)) {
 			return;
 		}
-
-		const container = findResultsContainer();
 
 		if (!container) {
 			handleMissingResultsContainer();
 			return;
 		}
 
-		applyResultsContainerFilters(container, shouldRunFullRefresh);
+		applyResultsContainerFilters(container, cards, shouldRunFullRefresh);
 	} finally {
 		finishApplyFilters();
 	}
@@ -1311,18 +1466,18 @@ async function applyFilters() {
 async function init() {
 	const storedValues = await extensionApi.storage.local.get({
 		...DEFAULT_SETTINGS,
-		...DEFAULT_STORAGE_STATE,
+		primeTokensByHost: DEFAULT_STORAGE_STATE.primeTokensByHost,
 	});
 
 	STATE.settings = sanitizeSettings(storedValues);
-	STATE.brandWhitelist = normalizeBrandWhitelist(storedValues.brandWhitelist);
 	STATE.primeTokensByHost = normalizePrimeTokenMap(storedValues.primeTokensByHost);
 
 	observeSettingsChanges();
 	observeNavigationChanges();
 	registerMessageHandlers();
 
-	scheduleApply({ fullRefresh: true });
+	STATE.rerunFullRefresh = true;
+	void applyFilters();
 }
 
 async function startContentScript() {

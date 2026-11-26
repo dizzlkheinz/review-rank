@@ -159,10 +159,13 @@ function notifyStorageListeners(changes, storageChangeListeners) {
 	}
 }
 
-function createStorageApi(storageData, storageChangeListeners) {
+function createStorageApi(storageData, storageChangeListeners, storageGetCalls) {
 	return {
 		local: {
-			get: async (defaults) => ({ ...defaults, ...storageData }),
+			get: async (defaults) => {
+				storageGetCalls.push(Object.keys(defaults));
+				return { ...defaults, ...storageData };
+			},
 			set: async (values) => {
 				const changes = getStorageChanges(storageData, values);
 				Object.assign(storageData, values);
@@ -206,6 +209,7 @@ function loadSharedApi() {
 function createTestEnv(options = {}) {
 	const { html = fixtureHtml, storage = {}, url = DEFAULT_TEST_URL, mutationObserverSet } = options;
 	const storageData = { ...storage };
+	const storageGetCalls = [];
 	const sentMessages = [];
 	const runtimeMessageListeners = [];
 	const storageChangeListeners = [];
@@ -217,7 +221,7 @@ function createTestEnv(options = {}) {
 		mutationObserverSet?.MutationObserver,
 	);
 	const extensionApi = {
-		storage: createStorageApi(storageData, storageChangeListeners),
+		storage: createStorageApi(storageData, storageChangeListeners, storageGetCalls),
 		runtime: createRuntimeApi(sentMessages, runtimeMessageListeners),
 	};
 
@@ -228,6 +232,7 @@ function createTestEnv(options = {}) {
 		shared: loadSharedApi(),
 		extensionApi,
 		storageData,
+		storageGetCalls,
 		sentMessages,
 		runtimeMessageListeners,
 		replacedUrls,
@@ -1048,4 +1053,59 @@ test("one-time transition cleanup does not remove a later manual Prime selection
 		"a later settings update does not consume cleanup again",
 	);
 	assert.match(env.window.location.href, /p_85%3A5690392011/u);
+});
+
+test("zero-result Prime search page still removes Prime facet when enforcePrime turns off", async () => {
+	const env = await runContentScript({
+		html: '<div class="s-main-slot s-result-list"></div>',
+		url: "https://www.amazon.ca/s?k=goartea&s=review-rank&rh=p_85%3A5690392011",
+		storage: { enforcePrime: true },
+	});
+
+	assert.deepEqual(env.replacedUrls, []);
+
+	await env.extensionApi.storage.local.set({ enforcePrime: false });
+	await env.flushTimers();
+
+	assert.equal(env.replacedUrls.length, 1);
+	assert.equal(env.replacedUrls[0], "https://www.amazon.ca/s?k=goartea&s=review-rank");
+});
+
+test("brandWhitelist is lazy-loaded only when brand filtering is enabled", async () => {
+	const env = await runContentScript({
+		storage: { useBrandWhitelist: false, brandWhitelist: ["Samsung"] },
+	});
+
+	assert.equal(
+		env.storageGetCalls.some((keys) => keys.includes("brandWhitelist")),
+		false,
+		"brandWhitelist should not be loaded when disabled",
+	);
+
+	await env.extensionApi.storage.local.set({ useBrandWhitelist: true });
+	await env.flushTimers();
+
+	assert.equal(
+		env.storageGetCalls.some((keys) => keys.includes("brandWhitelist")),
+		true,
+		"brandWhitelist should be lazy-loaded when enabled",
+	);
+	assert.equal(
+		env.document.querySelector("[data-asin='B000TEST01']").dataset.primeRankBrand,
+		"Samsung",
+	);
+	assert.equal(
+		env.document.querySelector("[data-asin='B000TEST02']").dataset.primeRankFilter,
+		"hidden",
+	);
+});
+
+test("organic card with Unsponsored aria-label stays visible and organic", async () => {
+	const env = await runContentScript();
+	const card = env.document.querySelector("[data-asin='B000TEST01']");
+	card.setAttribute("aria-label", "Unsponsored: A Memoir");
+	await env.flushTimers();
+
+	assert.equal(card.dataset.primeRankFilter, "visible");
+	assert.equal(card.dataset.primeRankSponsored, "organic");
 });

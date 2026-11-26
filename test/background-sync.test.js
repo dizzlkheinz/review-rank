@@ -12,11 +12,17 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 	let alarm = existingAlarm;
 	/** @type {string[]} */
 	const alarmsCleared = [];
+	/** @type {Array<{ text: string, tabId?: number }>} */
+	const badgeTexts = [];
+	/** @type {Array<{ color: string, tabId?: number }>} */
+	const badgeColors = [];
 	const calls = {
 		fetch: 0,
 		alarmsCreated: [],
 		alarmsCleared,
 		sentMessages: [],
+		badgeTexts,
+		badgeColors,
 	};
 	const listeners = {
 		installed: [],
@@ -97,6 +103,14 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 		tabs: {
 			async sendMessage(tabId, message) {
 				calls.sentMessages.push({ tabId, message });
+			},
+		},
+		action: {
+			setBadgeText(details) {
+				calls.badgeTexts.push(details);
+			},
+			setBadgeBackgroundColor(details) {
+				calls.badgeColors.push(details);
 			},
 		},
 	};
@@ -333,4 +347,52 @@ test("startup recovery leaves an in-process refresh marked as syncing", async ()
 	releaseFetch();
 	await harness.ready();
 	assert.equal(harness.storage.brandWhitelistSyncStatus, "idle");
+});
+
+test("onInstalled seeds bundled fallback without fetching when whitelist is disabled", async () => {
+	const harness = createBackgroundHarness({
+		fetchImpl: async () => successfulResponse(),
+	});
+	await harness.ready();
+	harness.listeners.installed[0]();
+	await harness.ready();
+	assert.equal(harness.calls.fetch, 0);
+	assert.equal(harness.storage.brandWhitelistSource, "bundled");
+	assert.ok(harness.storage.brandWhitelist.length > 0);
+});
+
+test("updateBadge targets tabId 0 and sanitizes invalid hiddenCount", async () => {
+	const harness = createBackgroundHarness();
+	await harness.ready();
+	const [messageListener] = harness.listeners.message;
+
+	messageListener(
+		{
+			type: "prime-rank-filter:update-badge",
+			enabled: true,
+			supportedPage: true,
+			hiddenCount: -5,
+		},
+		{ tab: { id: 0 } },
+		() => null,
+	);
+	assert.deepEqual(structuredClone(harness.calls.badgeTexts.at(-1)), {
+		text: "\u2713",
+		tabId: 0,
+	});
+
+	messageListener(
+		{
+			type: "prime-rank-filter:update-badge",
+			enabled: true,
+			supportedPage: true,
+			hiddenCount: 4.8,
+		},
+		{ tab: { id: 0 } },
+		() => null,
+	);
+	assert.deepEqual(structuredClone(harness.calls.badgeTexts.at(-1)), {
+		text: "4",
+		tabId: 0,
+	});
 });

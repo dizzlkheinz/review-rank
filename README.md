@@ -25,11 +25,11 @@ Open the listing in Firefox and click **Add to Firefox**.
 | Hide sponsored results | Block sponsored listings                   |
 | Use brand whitelist    | Hide products not matching the allowlist   |
 
-The popup also shows a live summary of the active Amazon tab: visible/hidden counts by reason, Prime enforcement status, and whitelist health.
+The popup displays live **Current Page** stat chips at the top (visible/hidden counts by reason, Prime enforcement status, and review threshold), quick review-count presets (`50`, `100`, `250`, `1,000`), and a collapsible **Brand Whitelist** section.
 
 ## Brand Whitelist
 
-The bundled snapshot from [chris-mosley/AmazonBrandFilterList](https://github.com/chris-mosley/AmazonBrandFilterList) is available immediately on install. It refreshes from GitHub once per day and on demand via the **Refresh** button in the popup.
+The bundled snapshot from [chris-mosley/AmazonBrandFilterList](https://github.com/chris-mosley/AmazonBrandFilterList) is available immediately on install. When **Use brand whitelist** is enabled, it refreshes from GitHub once per day (and anytime on demand via the **Refresh** button in the popup); fresh installs make zero external network requests while the whitelist is off.
 
 The only external network request the extension makes is to `raw.githubusercontent.com/chris-mosley/AmazonBrandFilterList` for this refresh.
 
@@ -50,10 +50,10 @@ A token from the wrong marketplace makes Amazon discard every other refinement, 
 ## Development
 
 ```bash
-npm run verify   # lint + test
-npm run lint     # lint only
-npm test         # test only
-npm run format   # format with Biome
+npm run verify   # lint + format:check + test
+npm run lint     # Oxlint + Biome check
+npm test         # node --test
+npm run format   # Oxfmt format --write
 ```
 
-The test suite covers settings sanitization, locale-aware and abbreviated review count parsing, brand matching, sponsored label recognition, and URL rewriting. Integration tests execute the shipped content and background scripts to check dynamic results, standalone ads, whitelist refreshes, and alarm scheduling. See [TESTING.md](TESTING.md) for browser checks.
+The test suite covers settings sanitization, locale-aware and abbreviated review count parsing, brand matching, sponsored label recognition, URL rewriting, and the popup UI (`test/popup.test.js`). Integration tests execute the shipped content and background scripts to check dynamic results, standalone ads, whitelist refreshes, and alarm scheduling. See [TESTING.md](TESTING.md) for browser checks.

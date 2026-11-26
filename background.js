@@ -19,6 +19,7 @@ const BRAND_WHITELIST_URL =
 	"https://raw.githubusercontent.com/chris-mosley/AmazonBrandFilterList/main/brands.txt";
 const BRAND_WHITELIST_ALARM = "prime-rank-filter-refresh-brand-whitelist";
 
+let activeInitPromise = null;
 let activeSyncPromise = null;
 
 function getBundledBrandWhitelist() {
@@ -80,9 +81,8 @@ async function ensureBundledWhitelistFallback() {
 const WHITELIST_FETCH_TIMEOUT_MS = 30_000;
 const WHITELIST_MAX_SIZE_BYTES = 1_048_576;
 const MIN_EXPECTED_WHITELIST_SIZE = 5;
-const HOURS_PER_DAY = 24;
-const MINUTES_PER_HOUR = 60;
-const REFRESH_INTERVAL_MINUTES = HOURS_PER_DAY * MINUTES_PER_HOUR;
+const MS_PER_MINUTE = 60_000;
+const REFRESH_INTERVAL_MINUTES = BRAND_WHITELIST_MAX_AGE_MS / MS_PER_MINUTE;
 
 function assertWhitelistResponseOk(response) {
 	if (!response.ok) {
@@ -211,14 +211,13 @@ async function recordWhitelistSyncFailure(error, currentWhitelist, attemptAt) {
 async function runBrandWhitelistRefresh(options = {}) {
 	const force = options.force === true;
 	const attemptAt = Date.now();
-	const storedState = await getStoredWhitelistState();
-	const currentWhitelist = normalizeBrandWhitelist(storedState.brandWhitelist);
+	let latestState = await getStoredWhitelistState();
+	const currentWhitelist = normalizeBrandWhitelist(latestState.brandWhitelist);
 
 	if (currentWhitelist.length === 0) {
 		await ensureBundledWhitelistFallback();
+		latestState = await getStoredWhitelistState();
 	}
-
-	const latestState = await getStoredWhitelistState();
 
 	if (shouldSkipWhitelistRefresh(force, latestState)) {
 		return buildWhitelistStatus(latestState);
@@ -272,7 +271,7 @@ async function isBrandWhitelistEnabled() {
 	return stored.useBrandWhitelist === true;
 }
 
-async function initWhitelist(options = {}) {
+async function runInitWhitelist(options = {}) {
 	await recoverStaleSyncStatus();
 	await ensureBundledWhitelistFallback();
 
@@ -281,6 +280,25 @@ async function initWhitelist(options = {}) {
 	}
 
 	return syncBrandWhitelist(options);
+}
+
+async function initWhitelist(options = {}) {
+	if (activeInitPromise) {
+		if (!options.force) {
+			return activeInitPromise;
+		}
+		await activeInitPromise;
+	}
+
+	activeInitPromise = (async () => {
+		try {
+			return await runInitWhitelist(options);
+		} finally {
+			activeInitPromise = null;
+		}
+	})();
+
+	return activeInitPromise;
 }
 
 async function ensureRefreshAlarm() {
@@ -324,16 +342,20 @@ function updateBadge(message, sender) {
 	}
 
 	const tabId = sender?.tab?.id;
-	const target = tabId ? { tabId } : {};
+	const target = typeof tabId === "number" ? { tabId } : {};
 
 	if (!message.enabled || !message.supportedPage) {
 		badgeApi.setBadgeText({ text: "", ...target });
 		return;
 	}
 
-	if (message.hiddenCount > 0) {
+	const hiddenCount = Number.isFinite(message.hiddenCount)
+		? Math.max(0, Math.floor(message.hiddenCount))
+		: 0;
+
+	if (hiddenCount > 0) {
 		badgeApi.setBadgeText({
-			text: String(message.hiddenCount),
+			text: String(hiddenCount),
 			...target,
 		});
 		badgeApi.setBadgeBackgroundColor({ color: "#c45500", ...target });
@@ -354,9 +376,13 @@ async function respondWithWhitelistStatus(message, sendResponse) {
 }
 
 function registerRuntimeHandlers() {
-	extensionApi.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+	extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
+		if (extensionApi.runtime?.id && sender?.id && sender.id !== extensionApi.runtime.id) {
+			return false;
+		}
+
 		if (message?.type === "prime-rank-filter:update-badge") {
-			updateBadge(message, _sender);
+			updateBadge(message, sender);
 			return false;
 		}
 
@@ -375,8 +401,7 @@ function registerRuntimeHandlers() {
 async function handleWhitelistStatusMessage(message) {
 	switch (message?.type) {
 		case "prime-rank-filter:get-whitelist-status": {
-			await ensureBundledWhitelistFallback();
-			return buildWhitelistStatus(await getStoredWhitelistState());
+			return ensureBundledWhitelistFallback();
 		}
 		case "prime-rank-filter:refresh-brand-whitelist": {
 			return syncBrandWhitelist({
@@ -390,7 +415,7 @@ async function handleWhitelistStatusMessage(message) {
 }
 
 extensionApi.runtime.onInstalled.addListener(() => {
-	void initWhitelist({ force: true });
+	void initWhitelist();
 	void ensureRefreshAlarm();
 });
 

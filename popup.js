@@ -1,14 +1,23 @@
 const extensionApi = globalThis.browser ?? globalThis.chrome;
 const { DEFAULT_SETTINGS, sanitizeSettings } = globalThis.PrimeRankShared;
 
+const INPUT_DEBOUNCE_MS = 250;
+const PAGE_STATUS_REFRESH_DELAY_MS = 180;
+
 const elements = {
+	controlsForm: document.getElementById("controlsForm"),
+	dependentControls: document.getElementById("dependentControls"),
 	enabled: document.getElementById("enabled"),
 	enforcePrime: document.getElementById("enforcePrime"),
 	minimumRatings: document.getElementById("minimumRatings"),
 	hideSponsoredResults: document.getElementById("hideSponsoredResults"),
 	useBrandWhitelist: document.getElementById("useBrandWhitelist"),
+	presetButtons: [...document.querySelectorAll(".preset-button")],
+	whitelistDetails: document.getElementById("whitelistDetails"),
+	whitelistCountBadge: document.getElementById("whitelistCountBadge"),
 	refreshWhitelist: document.getElementById("refreshWhitelist"),
 	status: document.getElementById("status"),
+	pageStats: document.getElementById("pageStats"),
 	pageStatus: document.getElementById("pageStatus"),
 	whitelistCount: document.getElementById("whitelistCount"),
 	whitelistSource: document.getElementById("whitelistSource"),
@@ -19,6 +28,8 @@ const elements = {
 
 let currentSettings = { ...DEFAULT_SETTINGS };
 let refreshInFlight = false;
+let inputDebounceTimerId = 0;
+let pageStatusTimerId = 0;
 
 const WHITELIST_STATUS_KEYS = [
 	"brandWhitelist",
@@ -45,28 +56,35 @@ function formatTimestamp(timestamp) {
 	}).format(new Date(numericTimestamp));
 }
 
-function renderSettings(settings) {
-	elements.enabled.checked = settings.enabled;
-	elements.enforcePrime.checked = settings.enforcePrime;
-	elements.minimumRatings.value = String(settings.minimumRatings);
-	elements.hideSponsoredResults.checked = settings.hideSponsoredResults;
-	elements.useBrandWhitelist.checked = settings.useBrandWhitelist;
+function renderPresetButtons(minimumRatings) {
+	for (const button of elements.presetButtons) {
+		const isSelected = Number(button.dataset.preset) === minimumRatings;
+		button.setAttribute("aria-pressed", String(isSelected));
+	}
 }
 
-function renderSettingsStatus(settings, prefix = "Saved") {
+function setSwitchChecked(input, checked) {
+	input.checked = checked;
+	input.setAttribute("aria-checked", String(checked));
+}
+
+function renderSettings(settings) {
+	setSwitchChecked(elements.enabled, settings.enabled);
+	setSwitchChecked(elements.enforcePrime, settings.enforcePrime);
+	elements.minimumRatings.value = String(settings.minimumRatings);
+	setSwitchChecked(elements.hideSponsoredResults, settings.hideSponsoredResults);
+	setSwitchChecked(elements.useBrandWhitelist, settings.useBrandWhitelist);
+	elements.dependentControls.classList.toggle("is-paused", !settings.enabled);
+	renderPresetButtons(settings.minimumRatings);
+}
+
+function renderSettingsStatus(settings, savedMessage = "") {
 	if (!settings.enabled) {
-		elements.status.textContent = `${prefix}: extension off. Amazon pages stay untouched until you re-enable it.`;
+		elements.status.textContent = "Extension paused. Amazon pages stay untouched until resumed.";
 		return;
 	}
 
-	const primeStatus = settings.enforcePrime ? "Prime-only on" : "Prime-only off";
-	const sponsoredStatus = settings.hideSponsoredResults
-		? "sponsored blocking on"
-		: "sponsored blocking off";
-	const whitelistStatus = settings.useBrandWhitelist ? "brand whitelist on" : "brand whitelist off";
-	elements.status.textContent =
-		`${prefix}: hide products under ${settings.minimumRatings} reviews · ` +
-		`${primeStatus} · ${sponsoredStatus} · ${whitelistStatus}.`;
+	elements.status.textContent = savedMessage;
 }
 
 function collectSettings() {
@@ -79,35 +97,79 @@ function collectSettings() {
 	});
 }
 
+function clearInputDebounce() {
+	if (!inputDebounceTimerId) {
+		return false;
+	}
+
+	globalThis.clearTimeout(inputDebounceTimerId);
+	inputDebounceTimerId = 0;
+	return true;
+}
+
+function scheduleInputPersist() {
+	clearInputDebounce();
+	inputDebounceTimerId = globalThis.setTimeout(() => {
+		inputDebounceTimerId = 0;
+		void persistSettings();
+	}, INPUT_DEBOUNCE_MS);
+}
+
+function schedulePageStatusRefresh() {
+	globalThis.clearTimeout(pageStatusTimerId);
+	pageStatusTimerId = globalThis.setTimeout(() => {
+		pageStatusTimerId = 0;
+		void loadPageStatus();
+	}, PAGE_STATUS_REFRESH_DELAY_MS);
+}
+
 async function persistSettings() {
+	clearInputDebounce();
 	const nextSettings = collectSettings();
 	renderSettings(nextSettings);
 
 	if (areSettingsEqual(nextSettings, currentSettings)) {
-		renderSettingsStatus(nextSettings, "Unchanged");
-		await loadPageStatus();
 		return;
 	}
 
-	await extensionApi.storage.local.set(nextSettings);
 	currentSettings = nextSettings;
-	renderSettingsStatus(nextSettings);
-	await loadPageStatus();
+	await extensionApi.storage.local.set(nextSettings);
+	renderSettingsStatus(nextSettings, "Settings saved.");
+	schedulePageStatusRefresh();
 }
 
 function renderWhitelistStatus(status) {
 	if (status?.error) {
 		elements.whitelistError.textContent = status.error;
+		elements.whitelistDetails.open = true;
 		return;
 	}
 
-	elements.whitelistCount.textContent = Number(status?.count || 0).toLocaleString();
+	const formattedCount = Number(status?.count || 0).toLocaleString();
+	elements.whitelistCount.textContent = formattedCount;
+	elements.whitelistCountBadge.textContent = formattedCount;
 	elements.whitelistSource.textContent = status?.source || "Unavailable";
 	elements.whitelistFetchedAt.textContent = formatTimestamp(status?.fetchedAt);
 	elements.whitelistSyncStatus.textContent = status?.syncStatus || "idle";
 	elements.whitelistError.textContent = status?.lastError
 		? `Last refresh error: ${status.lastError}`
 		: "";
+	elements.whitelistDetails.open = Boolean(
+		currentSettings.useBrandWhitelist || status?.lastError || status?.error,
+	);
+}
+
+function createStatChip(text, variant = "") {
+	const chip = document.createElement("span");
+	chip.className = variant ? `stat-chip stat-chip--${variant}` : "stat-chip";
+	chip.textContent = text;
+	return chip;
+}
+
+function renderPageStats(chips) {
+	elements.pageStats.replaceChildren(
+		...chips.map(({ text, variant }) => createStatChip(text, variant)),
+	);
 }
 
 function setPageStatus(text, status) {
@@ -116,36 +178,38 @@ function setPageStatus(text, status) {
 }
 
 function renderNoPageStatus(status) {
+	renderPageStats([]);
 	setPageStatus("Open an Amazon search results page to inspect filtering status.", status);
 }
 
 function renderDisabledPageStatus(pageStatus) {
-	setPageStatus(
-		`Extension off on this Amazon results page. ${pageStatus.totalCount} results currently visible.`,
-		"disabled",
-	);
+	renderPageStats([{ text: `${pageStatus.totalCount} total` }, { text: "Paused" }]);
+	setPageStatus("Extension paused on this Amazon results page.", "disabled");
 }
 
-function getPageStatusDetails(pageStatus) {
-	const details = [`${pageStatus.visibleCount} shown`, `${pageStatus.hiddenCount} hidden`];
+function buildActivePageChips(pageStatus) {
+	const chips = [
+		{ text: `${pageStatus.visibleCount} shown`, variant: "shown" },
+		{ text: `${pageStatus.hiddenCount} hidden`, variant: "hidden" },
+	];
 
 	if (pageStatus.hiddenBySponsored > 0) {
-		details.push(`${pageStatus.hiddenBySponsored} sponsored`);
+		chips.push({ text: `${pageStatus.hiddenBySponsored} sponsored` });
 	}
 
 	if (pageStatus.hiddenSponsoredModules > 0) {
-		details.push(`${pageStatus.hiddenSponsoredModules} sponsored modules`);
+		chips.push({ text: `${pageStatus.hiddenSponsoredModules} ad modules` });
 	}
 
 	if (pageStatus.hiddenByRatings > 0) {
-		details.push(`${pageStatus.hiddenByRatings} low-review`);
+		chips.push({ text: `${pageStatus.hiddenByRatings} low-review` });
 	}
 
 	if (pageStatus.hiddenByBrand > 0) {
-		details.push(`${pageStatus.hiddenByBrand} non-whitelist`);
+		chips.push({ text: `${pageStatus.hiddenByBrand} non-whitelist` });
 	}
 
-	return details;
+	return chips;
 }
 
 function getPrimeStatusText(pageStatus) {
@@ -163,14 +227,11 @@ function getPrimeStatusText(pageStatus) {
 }
 
 function renderActivePageStatus(pageStatus) {
-	const details = getPageStatusDetails(pageStatus);
+	renderPageStats(buildActivePageChips(pageStatus));
 	const primeText = getPrimeStatusText(pageStatus);
 	const status = pageStatus.primeStatus === "missing-token" ? "warning" : "active";
 
-	setPageStatus(
-		`${details.join(" · ")}. ${primeText} Threshold ${pageStatus.minimumRatings}.`,
-		status,
-	);
+	setPageStatus(`${primeText} Threshold ${pageStatus.minimumRatings}.`, status);
 }
 
 function renderPageStatus(pageStatus) {
@@ -297,10 +358,17 @@ function handleLocalStorageChanges(changes) {
 	const { settingsChanged, nextSettings } = collectChangedSettings(changes);
 
 	if (settingsChanged) {
-		currentSettings = sanitizeSettings(nextSettings);
-		renderSettings(currentSettings);
-		renderSettingsStatus(currentSettings, "Updated");
-		void loadPageStatus();
+		const sanitized = sanitizeSettings(nextSettings);
+
+		if (!areSettingsEqual(sanitized, currentSettings)) {
+			currentSettings = sanitized;
+			renderSettings(currentSettings);
+			renderSettingsStatus(currentSettings, "Settings updated.");
+			elements.whitelistDetails.open = Boolean(
+				currentSettings.useBrandWhitelist || elements.whitelistError.textContent,
+			);
+			schedulePageStatusRefresh();
+		}
 	}
 
 	if (hasWhitelistStatusChange(changes)) {
@@ -308,19 +376,23 @@ function handleLocalStorageChanges(changes) {
 	}
 }
 
-async function init() {
-	const storedSettings = await extensionApi.storage.local.get(DEFAULT_SETTINGS);
-	currentSettings = sanitizeSettings(storedSettings);
+function handlePresetClick(button) {
+	elements.minimumRatings.value = String(button.dataset.preset ?? DEFAULT_SETTINGS.minimumRatings);
+	void persistSettings();
+}
 
-	renderSettings(currentSettings);
-	renderSettingsStatus(currentSettings, "Loaded");
-
+function registerControlListeners() {
+	elements.controlsForm.addEventListener("submit", (event) => {
+		event.preventDefault();
+		void persistSettings();
+	});
 	elements.enabled.addEventListener("change", () => {
 		void persistSettings();
 	});
 	elements.enforcePrime.addEventListener("change", () => {
 		void persistSettings();
 	});
+	elements.minimumRatings.addEventListener("input", scheduleInputPersist);
 	elements.minimumRatings.addEventListener("change", () => {
 		void persistSettings();
 	});
@@ -333,10 +405,38 @@ async function init() {
 	elements.useBrandWhitelist.addEventListener("change", () => {
 		void persistSettings();
 	});
+
+	for (const button of elements.presetButtons) {
+		button.addEventListener("click", () => {
+			handlePresetClick(button);
+		});
+	}
+
 	elements.refreshWhitelist.addEventListener("click", () => {
 		void refreshWhitelist();
 	});
 
+	globalThis.addEventListener("pagehide", () => {
+		if (clearInputDebounce()) {
+			void persistSettings();
+		}
+	});
+	document.addEventListener("visibilitychange", () => {
+		if (document.visibilityState === "hidden" && clearInputDebounce()) {
+			void persistSettings();
+		}
+	});
+}
+
+async function init() {
+	const storedSettings = await extensionApi.storage.local.get(DEFAULT_SETTINGS);
+	currentSettings = sanitizeSettings(storedSettings);
+
+	renderSettings(currentSettings);
+	renderSettingsStatus(currentSettings);
+	elements.whitelistDetails.open = currentSettings.useBrandWhitelist;
+
+	registerControlListeners();
 	observeStorageChanges();
 
 	await Promise.all([loadWhitelistStatus(), loadPageStatus()]);
