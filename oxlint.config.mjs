@@ -2,8 +2,9 @@ import cloudflare from "@cloudflare/oxlint-config";
 import { defineConfig } from "oxlint";
 
 // Vendored from the shared githooks Oxlint configuration (githooks/oxlint.config.mjs,
-// commit b8d3de4) so this repo is self-contained without depending on a sibling checkout.
-// Project-specific choices follow sharedOverrides.
+// synced 2026-11-26) so this repo is self-contained without depending on a sibling checkout.
+// Project-specific choices follow sharedOverrides. One exception: the shared test
+// override does not turn vitest/require-hook on, since tests use node:test.
 
 // Every category except the experimental nursery, and every native plugin, is on
 // (`eslint` rules need no plugin flag in the list, but naming it is harmless).
@@ -22,7 +23,6 @@ const allPlugins = [
 	"import",
 	"jsdoc",
 	"jsx-a11y",
-	"nextjs",
 	"node",
 	"oxc",
 	"promise",
@@ -31,8 +31,10 @@ const allPlugins = [
 	"typescript",
 	"unicorn",
 	"vitest",
-	"vue",
 ];
+
+// No `nextjs` or `vue` plugin: their rules misfire outside those frameworks. A
+// project that uses one adds it to its plugins.
 
 // No `jest` plugin: with Vitest tests it repeats every `vitest` finding. A Jest
 // project adds it through `local.plugins`.
@@ -117,6 +119,20 @@ const disabledRules = {
 	"vitest/prefer-called-once": "off",
 	"vitest/prefer-to-be-falsy": "off",
 	"vitest/prefer-to-be-truthy": "off",
+	// Opposes prefer-object-spread inside `map`.
+	"oxc/no-map-spread": "off",
+	// An explicit `= undefined` defeats definite-assignment checking.
+	"eslint/init-declarations": "off",
+	// Rejects `className` and `style`, spreading into UI primitives, literal text
+	// without i18n, and ordinary nesting.
+	"react/forbid-component-props": "off",
+	"react/jsx-props-no-spreading": "off",
+	"react/jsx-no-literals": "off",
+	"react/jsx-max-depth": "off",
+	// A short note beside the code it explains is fine.
+	"eslint/no-inline-comments": "off",
+	// Flags synchronous callbacks too.
+	"promise/prefer-await-to-callbacks": "off",
 };
 
 // Every rule in https://github.com/interfere-inc/landmines. Listed by name so
@@ -166,7 +182,7 @@ const landminesRules = Object.fromEntries(
 const adjustedRules = {
 	// The defaults (3 and 10) flag ordinary code.
 	"eslint/max-params": ["error", { max: 4 }],
-	"import/max-dependencies": ["error", { max: 15 }],
+	"import/max-dependencies": ["error", { max: 15, ignoreTypeImports: true }],
 	// no-floating-promises asks for `void` on a deliberate fire-and-forget.
 	"eslint/no-void": ["error", { allowAsStatement: true }],
 	// A name explains a number; these four rarely need one.
@@ -187,6 +203,13 @@ const adjustedRules = {
 	"vitest/expect-expect": ["error", { assertFunctionNames: ["expect", "expect*", "assert*"] }],
 	// Vitest reads this tag to pick a test file's environment.
 	"jsdoc/check-tag-names": ["error", { definedTags: ["vitest-environment"] }],
+	// Conventional generic type parameter names.
+	"eslint/id-length": ["error", { exceptions: ["A", "B", "C", "D", "E", "K", "T", "U", "V"] }],
+	// React components are PascalCase and hooks camelCase.
+	"unicorn/filename-case": [
+		"error",
+		{ cases: { camelCase: true, kebabCase: true, pascalCase: true } },
+	],
 };
 
 // Tests are made of literal values, repeated assertions and short names, and
@@ -200,6 +223,19 @@ const sharedOverrides = [
 			"vitest/max-expects": "off",
 			"vitest/no-conditional-in-test": "off",
 		},
+	},
+	// TypeScript carries the types, so JSDoc need not repeat them.
+	{
+		files: ["**/*.{ts,tsx,mts,cts}"],
+		rules: {
+			"jsdoc/require-param-type": "off",
+			"jsdoc/require-returns-type": "off",
+		},
+	},
+	// Tools load their config from a default export.
+	{
+		files: ["**/*.config.{js,ts,mjs,mts,cjs,cts}"],
+		rules: { "import/no-default-export": "off" },
 	},
 ];
 
@@ -245,11 +281,6 @@ const projectRules = {
 };
 
 const projectOverrides = [
-	// Oxlint loads the default export from its config module.
-	{
-		files: ["oxlint.config.mjs"],
-		rules: { "import/no-default-export": "off" },
-	},
 	// Unbundled UMD module shared by classic extension scripts and CommonJS Node tests.
 	{
 		files: ["prime-rank-shared.js"],
