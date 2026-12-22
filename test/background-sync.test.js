@@ -118,6 +118,7 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 		browser: mockBrowser,
 		console: { debug: () => null, error: () => null, warn: () => null, log: () => null },
 		AbortController,
+		TextDecoder,
 		URL,
 		Date,
 		setTimeout,
@@ -171,19 +172,24 @@ function createBackgroundHarness({ initialStorage = {}, fetchImpl, existingAlarm
 	};
 }
 
-function successfulResponse(text = "Acme\nGlobex\nInitech\nUmbrella\n") {
-	return {
-		ok: true,
-		status: 200,
-		headers: {
-			get() {
-				return String(Buffer.byteLength(text));
-			},
+const REMOTE_BRANDS = Array.from({ length: 3000 }, (_unused, index) => `Brand ${index}`);
+
+function successfulResponse(text = `${REMOTE_BRANDS.join("\n")}\n`) {
+	return new Response(text);
+}
+
+async function syncOverExistingBrand(response) {
+	const harness = createBackgroundHarness({
+		initialStorage: {
+			brandWhitelist: ["Existing Brand"],
+			brandWhitelistFetchedAt: 1,
+			brandWhitelistSource: "remote",
 		},
-		async text() {
-			return text;
-		},
-	};
+		fetchImpl: async () => response,
+	});
+	await harness.ready();
+	const status = await harness.sync({ force: true });
+	return { status, brands: [...harness.storage.brandWhitelist] };
 }
 
 test("background initializes fallback while disabled and does not fetch", async () => {
@@ -245,7 +251,7 @@ test("concurrent refresh requests share one remote request", async () => {
 	const [firstStatus, secondStatus] = await Promise.all([first, second]);
 	assert.deepEqual(firstStatus, secondStatus);
 	assert.equal(firstStatus.source, "remote");
-	assert.deepEqual([...harness.storage.brandWhitelist], ["Acme", "Globex", "Initech", "Umbrella"]);
+	assert.deepEqual([...harness.storage.brandWhitelist], REMOTE_BRANDS);
 });
 
 test("failed refresh preserves a stored whitelist and records failure status", async () => {
@@ -266,6 +272,37 @@ test("failed refresh preserves a stored whitelist and records failure status", a
 	assert.equal(status.syncStatus, "error");
 	assert.equal(status.lastError, "offline");
 	assert.ok(status.lastAttemptAt > 0);
+});
+
+test("truncated or non-brand responses do not replace a stored whitelist", async () => {
+	for (const text of ["Acme\nGlobex\n", "<p>Service unavailable</p>\n".repeat(3000), ""]) {
+		// oxlint-disable-next-line no-await-in-loop
+		const { status, brands } = await syncOverExistingBrand(successfulResponse(text));
+		assert.deepEqual(brands, ["Existing Brand"]);
+		assert.equal(status.syncStatus, "error");
+		assert.match(status.lastError, /looks incomplete/u);
+	}
+});
+
+test("implausible entries are dropped from an otherwise valid whitelist", async () => {
+	const text = [...REMOTE_BRANDS, "<script>", "x".repeat(101)].join("\n");
+	const { status, brands } = await syncOverExistingBrand(successfulResponse(text));
+	assert.equal(status.syncStatus, "idle");
+	assert.deepEqual(brands, REMOTE_BRANDS);
+});
+
+test("an oversized body without a content length stops downloading at the cap", async () => {
+	let sentChunks = 0;
+	const body = new ReadableStream({
+		pull(controller) {
+			sentChunks += 1;
+			controller.enqueue(new Uint8Array(256 * 1024).fill(65));
+		},
+	});
+	const { status, brands } = await syncOverExistingBrand(new Response(body));
+	assert.deepEqual(brands, ["Existing Brand"]);
+	assert.match(status.lastError, /too large/u);
+	assert.ok(sentChunks <= 7, `stopped after ${sentChunks} chunks`);
 });
 
 test("failed first refresh keeps the bundled fallback available", async () => {

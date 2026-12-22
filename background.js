@@ -80,7 +80,10 @@ async function ensureBundledWhitelistFallback() {
 
 const WHITELIST_FETCH_TIMEOUT_MS = 30_000;
 const WHITELIST_MAX_SIZE_BYTES = 1_048_576;
-const MIN_EXPECTED_WHITELIST_SIZE = 5;
+const MAX_BRAND_LENGTH = 100;
+const MARKUP_OR_CONTROL_PATTERN = /[<>{}\p{Cc}]/u;
+// A list far smaller than the bundled snapshot is truncated or not a brand list.
+const MIN_WHITELIST_SHARE_OF_BUNDLED = 0.5;
 const MS_PER_MINUTE = 60_000;
 const REFRESH_INTERVAL_MINUTES = BRAND_WHITELIST_MAX_AGE_MS / MS_PER_MINUTE;
 
@@ -100,17 +103,46 @@ function assertWhitelistResponseSize(response) {
 	}
 }
 
-function assertWhitelistBodySize(text) {
-	if (text.length > WHITELIST_MAX_SIZE_BYTES) {
-		throw new Error(
-			`Whitelist body too large: ${text.length} characters (max ${WHITELIST_MAX_SIZE_BYTES}).`,
-		);
+// Content-Length can be missing or describe the compressed size, so count the
+// decoded bytes and stop downloading as soon as the cap is passed.
+async function readWhitelistBody(response) {
+	const reader = response.body.getReader();
+	const decoder = new TextDecoder();
+	let receivedBytes = 0;
+	let text = "";
+
+	for (;;) {
+		// Chunks of one stream can only be read in order.
+		// oxlint-disable-next-line no-await-in-loop
+		const { done, value } = await reader.read();
+
+		if (done) {
+			return text + decoder.decode();
+		}
+
+		receivedBytes += value.byteLength;
+
+		if (receivedBytes > WHITELIST_MAX_SIZE_BYTES) {
+			void reader.cancel();
+			throw new Error(`Whitelist body too large (max ${WHITELIST_MAX_SIZE_BYTES} bytes).`);
+		}
+
+		text += decoder.decode(value, { stream: true });
 	}
 }
 
-function warnOnSuspiciousWhitelist(brands) {
-	if (brands.length > 0 && brands.length < MIN_EXPECTED_WHITELIST_SIZE) {
-		console.warn(`Review Rank: whitelist suspiciously small (${brands.length} entries).`);
+function isPlausibleBrand(brand) {
+	return brand.length <= MAX_BRAND_LENGTH && !MARKUP_OR_CONTROL_PATTERN.test(brand);
+}
+
+function assertWhitelistCount(brands) {
+	const bundledCount = getBundledBrandWhitelist().length;
+	const minimum = Math.max(1, Math.ceil(bundledCount * MIN_WHITELIST_SHARE_OF_BUNDLED));
+
+	if (brands.length < minimum) {
+		throw new Error(
+			`Whitelist looks incomplete: ${brands.length} valid brands (expected at least ${minimum}).`,
+		);
 	}
 }
 
@@ -128,11 +160,10 @@ async function fetchRemoteBrandWhitelist() {
 
 		assertWhitelistResponseOk(response);
 		assertWhitelistResponseSize(response);
-		const text = await response.text();
-		assertWhitelistBodySize(text);
-		const brands = parseBrandWhitelist(text);
+		const text = await readWhitelistBody(response);
+		const brands = parseBrandWhitelist(text).filter((brand) => isPlausibleBrand(brand));
 
-		warnOnSuspiciousWhitelist(brands);
+		assertWhitelistCount(brands);
 		return brands;
 	} finally {
 		clearTimeout(timeoutId);
@@ -166,16 +197,6 @@ function buildRemoteWhitelistState(remoteWhitelist, attemptAt) {
 		brandWhitelistLastError: "",
 		brandWhitelistSyncStatus: "idle",
 	};
-}
-
-async function fetchUsableRemoteWhitelist() {
-	const remoteWhitelist = await fetchRemoteBrandWhitelist();
-
-	if (remoteWhitelist.length === 0) {
-		throw new Error("Whitelist fetch returned an empty list.");
-	}
-
-	return remoteWhitelist;
 }
 
 async function writeRemoteWhitelist(remoteWhitelist, attemptAt) {
@@ -226,7 +247,7 @@ async function runBrandWhitelistRefresh(options = {}) {
 	await markWhitelistSyncAttempt(attemptAt);
 
 	try {
-		return await writeRemoteWhitelist(await fetchUsableRemoteWhitelist(), attemptAt);
+		return await writeRemoteWhitelist(await fetchRemoteBrandWhitelist(), attemptAt);
 	} catch (error) {
 		console.error("Review Rank whitelist sync failed.", error);
 		return recordWhitelistSyncFailure(error, currentWhitelist, attemptAt);
